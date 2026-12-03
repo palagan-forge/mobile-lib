@@ -1,4 +1,5 @@
 import { NotesDialog } from '@/components/reader/notes-dialog';
+import { ThemeToggle } from '@/components/theme-toggle';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
@@ -10,6 +11,7 @@ import type { Book, Note } from '@/lib/library/types';
 import {
   buildReaderHtml,
   isReaderUrl,
+  jsApplySettings,
   jsDisplay,
   jsNext,
   jsPrev,
@@ -74,12 +76,16 @@ export default function ReaderScreen() {
   const format = formatOf(book);
   const bookId = book?.id;
 
-  // The WebView document is heavy and its palette is baked in. Capture the
-  // theme on mount; the reader has no theme switch of its own.
-  const [palette] = React.useState(() => READER_PALETTES[theme === 'dark' ? 'dark' : 'light']);
+  const palette = READER_PALETTES[theme === 'dark' ? 'dark' : 'light'];
+
+  // The WebView document bakes its palette in when it is created. Later theme
+  // switches are pushed into the running document instead of rebuilding the
+  // HTML, because a new `source` would reload the book and lose the position.
+  const [bakedPalette] = React.useState(palette);
+  const appliedPaletteRef = React.useRef(bakedPalette);
   const readerHtml = React.useMemo(
-    () => (format ? buildReaderHtml(format, palette) : ''),
-    [format, palette]
+    () => (format ? buildReaderHtml(format, bakedPalette) : ''),
+    [format, bakedPalette]
   );
   const readerSource = React.useMemo(
     () => ({ html: readerHtml, baseUrl: READER_BASE_URL }),
@@ -202,6 +208,23 @@ export default function ReaderScreen() {
       }
     });
   }, [webviewReady, base64, book?.id, format, book]);
+
+  // Theme switches while reading re-theme the live document (webview background,
+  // text, PDF page filter, EPUB theme) without touching the saved position.
+  React.useEffect(() => {
+    if (!webviewReady || appliedPaletteRef.current === palette) {
+      return;
+    }
+
+    const webview = webviewRef.current;
+
+    if (!webview) {
+      return;
+    }
+
+    appliedPaletteRef.current = palette;
+    webview.injectJavaScript(jsApplySettings(palette));
+  }, [palette, webviewReady]);
 
   const loadNotes = React.useCallback(async () => {
     if (!bookId) {
@@ -349,6 +372,7 @@ export default function ReaderScreen() {
             {statusLabel ?? (format ? 'Menyiapkan halaman...' : 'Format tidak didukung')}
           </Text>
         </View>
+        <ThemeToggle />
         <Button
           variant="ghost"
           size="icon"

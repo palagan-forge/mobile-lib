@@ -45,6 +45,11 @@ export function jsDisplay(target: string): string {
   return statement(`window.Reader.display(${literal(target)})`);
 }
 
+/** Re-themes the running reader without reloading the book document. */
+export function jsApplySettings(palette: ReaderPalette): string {
+  return statement(`window.Reader.applySettings(${literal(runtimeSettings(palette))})`);
+}
+
 export function jsNext(): string {
   return statement('window.Reader.next()');
 }
