@@ -6,6 +6,7 @@ function toNote(row: NoteRow): Note {
     id: row.id,
     bookId: row.book_id,
     pageOrPosition: row.page_or_position,
+    positionLabel: row.position_label,
     content: row.content,
     createdAt: row.created_at,
   };
@@ -25,11 +26,12 @@ export async function insertNote(note: Note): Promise<void> {
   const database = await getDatabase();
 
   await database.runAsync(
-    `INSERT INTO notes (id, book_id, page_or_position, content, created_at)
-     VALUES (?, ?, ?, ?, ?);`,
+    `INSERT INTO notes (id, book_id, page_or_position, position_label, content, created_at)
+     VALUES (?, ?, ?, ?, ?, ?);`,
     note.id,
     note.bookId,
     note.pageOrPosition,
+    note.positionLabel,
     note.content,
     note.createdAt
   );

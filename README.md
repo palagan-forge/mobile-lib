@@ -60,6 +60,25 @@ To dive deeper into the technologies used:
 - [Uniwind Docs](https://docs.uniwind.dev/)
 - [React Native Reusables](https://reactnativereusables.com)
 
+## Reader (Tahap 2)
+
+PDF and EPUB are rendered offline by pdf.js and epub.js inside `react-native-webview`; no native
+viewer module is required, so the reader runs in Expo Go. The viewer libraries are inlined into
+`lib/reader/generated/vendor.ts` at build time so the reader never needs a network.
+
+After upgrading `pdfjs-dist`, `epubjs` or `jszip`, rebuild the inlined bundle:
+
+```bash
+bun run reader:bundle
+```
+
+Reading position, total pages, progress and per-page notes are stored in SQLite. Destinations:
+
+- `lib/reader/` — WebView bridge, chunked book feed, palettes, generated viewer bundle
+- `lib/reader/webview/` — the runtime that runs inside the WebView
+- `app/reader/[id].tsx` — reader screen
+- `components/reader/notes-dialog.tsx` — per-position notes
+
 ## Deploy with EAS
 
 The easiest way to deploy your app is with [Expo Application Services (EAS)](https://expo.dev/eas).

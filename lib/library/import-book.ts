@@ -24,6 +24,8 @@ export async function importDocument(asset: DocumentPickerAsset): Promise<Book> 
     fileSize: storedFile.fileSize || asset.size || 0,
     genre: UNCATEGORIZED_GENRE,
     lastPosition: null,
+    progressPercent: 0,
+    totalPages: null,
     createdAt: now,
     lastOpenedAt: now,
   };

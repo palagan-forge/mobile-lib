@@ -16,7 +16,11 @@ type BookCardProps = {
 
 function BookCardComponent({ book, onPress, onOpenActions }: BookCardProps) {
   const fileLabel = fileTypeLabel(book.fileType, book.fileName);
-  const readLabel = book.lastPosition ? 'Lanjut membaca' : 'Belum dibaca';
+  const readLabel = !book.lastPosition
+    ? 'Belum dibaca'
+    : book.progressPercent >= 1
+      ? `${Math.round(book.progressPercent)}% dibaca`
+      : 'Lanjut membaca';
 
   return (
     <View className="border-border bg-card flex-row items-center gap-2 rounded-xl border p-3">

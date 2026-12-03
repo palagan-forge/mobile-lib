@@ -15,6 +15,8 @@ function toBook(row: BookRow): Book {
     fileSize: row.file_size,
     genre: row.genre,
     lastPosition: row.last_position,
+    progressPercent: row.progress_percent ?? 0,
+    totalPages: row.total_pages,
     createdAt: row.created_at,
     lastOpenedAt: row.last_opened_at,
   };
@@ -96,6 +98,42 @@ export async function updateLastPosition(id: string, lastPosition: string | null
   if (result.changes === 0) {
     throw new Error('Buku tidak ditemukan.');
   }
+}
+
+export type ReadingProgressUpdate = {
+  lastPosition: string;
+  progressPercent: number | null;
+  totalPages: number | null;
+  lastOpenedAt: number;
+};
+
+export async function updateReadingProgress(
+  id: string,
+  progress: ReadingProgressUpdate
+): Promise<void> {
+  const database = await getDatabase();
+  const result = await database.runAsync(
+    `UPDATE books
+     SET last_position = ?,
+         progress_percent = COALESCE(?, progress_percent),
+         total_pages = COALESCE(?, total_pages),
+         last_opened_at = ?
+     WHERE id = ?;`,
+    progress.lastPosition,
+    progress.progressPercent,
+    progress.totalPages,
+    progress.lastOpenedAt,
+    id
+  );
+
+  if (result.changes === 0) {
+    throw new Error('Buku tidak ditemukan.');
+  }
+}
+
+export async function updateBookTotalPages(id: string, totalPages: number): Promise<void> {
+  const database = await getDatabase();
+  await database.runAsync('UPDATE books SET total_pages = ? WHERE id = ?;', totalPages, id);
 }
 
 export async function markBookOpened(id: string, openedAt: number): Promise<void> {

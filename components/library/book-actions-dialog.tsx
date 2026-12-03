@@ -28,7 +28,7 @@ import {
   type LucideIcon,
 } from 'lucide-react-native';
 import * as React from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
+import { Keyboard, Pressable, ScrollView, View } from 'react-native';
 
 export type BookDialogStep = 'menu' | 'genre' | 'rename' | 'delete';
 
@@ -58,6 +58,7 @@ export function BookActionsDialog({
   const [isSaving, setIsSaving] = React.useState(false);
 
   const bookId = book?.id;
+  const wasOpenRef = React.useRef(open);
 
   React.useEffect(() => {
     if (!open || !book) {
@@ -73,6 +74,19 @@ export function BookActionsDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, initialStep, bookId]);
 
+  // Covers closes that bypass `handleOpenChange`, e.g. the book disappearing
+  // after a list refresh, so the next open still starts from the initial step.
+  React.useEffect(() => {
+    if (wasOpenRef.current && !open) {
+      setStep(initialStep);
+      setError(null);
+      setIsSaving(false);
+      Keyboard.dismiss();
+    }
+
+    wasOpenRef.current = open;
+  }, [open, initialStep]);
+
   async function runAction(action: () => Promise<void>) {
     if (isSaving) {
       return;
@@ -83,12 +97,30 @@ export function BookActionsDialog({
 
     try {
       await action();
-      onOpenChange(false);
+      handleOpenChange(false);
     } catch (actionError) {
       setError(getErrorMessage(actionError));
     } finally {
       setIsSaving(false);
     }
+  }
+
+  function handleOpenChange(nextOpen: boolean) {
+    if (!nextOpen) {
+      // Reset while closing so the next open never mounts the rename input
+      // (and its autoFocus keyboard) from a stale step.
+      setStep(initialStep);
+      setGenreDraft('');
+      setTitleDraft('');
+      setError(null);
+      setIsSaving(false);
+      Keyboard.dismiss();
+    } else if (initialStep !== 'rename') {
+      // Do not inherit a keyboard from the screen underneath (e.g. search).
+      Keyboard.dismiss();
+    }
+
+    onOpenChange(nextOpen);
   }
 
   function handleSaveGenre() {
@@ -124,7 +156,7 @@ export function BookActionsDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="max-h-full p-0">
         <ScrollView
           style={{ flexShrink: 1 }}
@@ -253,7 +285,9 @@ export function BookActionsDialog({
               <View className="flex-row justify-end gap-2">
                 <Button
                   variant="outline"
-                  onPress={() => (initialStep === 'delete' ? onOpenChange(false) : setStep('menu'))}
+                  onPress={() =>
+                    initialStep === 'delete' ? handleOpenChange(false) : setStep('menu')
+                  }
                   disabled={isSaving}>
                   <Text>Batal</Text>
                 </Button>

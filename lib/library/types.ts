@@ -11,6 +11,8 @@ export type Book = {
   fileSize: number;
   genre: string;
   lastPosition: string | null;
+  progressPercent: number;
+  totalPages: number | null;
   createdAt: number;
   lastOpenedAt: number;
 };
@@ -24,6 +26,8 @@ export type BookRow = {
   file_size: number;
   genre: string;
   last_position: string | null;
+  progress_percent: number;
+  total_pages: number | null;
   created_at: number;
   last_opened_at: number;
 };
@@ -32,6 +36,7 @@ export type Note = {
   id: string;
   bookId: string;
   pageOrPosition: string;
+  positionLabel: string | null;
   content: string;
   createdAt: number;
 };
@@ -40,6 +45,7 @@ export type NoteRow = {
   id: string;
   book_id: string;
   page_or_position: string;
+  position_label: string | null;
   content: string;
   created_at: number;
 };

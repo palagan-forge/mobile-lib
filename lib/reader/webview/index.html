@@ -1,0 +1,114 @@
+<!-- Reader document shell, adapted from deinf/ebook_reader (MIT License). -->
+<meta charset="utf-8" />
+<meta
+  name="viewport"
+  content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+/>
+<title>Reader</title>
+<style>
+  html,
+  body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    overflow: hidden;
+    background: #ffffff;
+    /* The RN side owns all chrome; nothing here should look tappable. */
+    -webkit-tap-highlight-color: transparent;
+    -webkit-touch-callout: none;
+    overscroll-behavior: none;
+  }
+  /* The stage that gives the flipping leaf its vanishing point. Both the page
+     and its shading rotate inside it, so they share one perspective. */
+  #scene {
+    position: absolute;
+    inset: 0;
+    perspective: 1600px;
+    perspective-origin: 50% 50%;
+    /* An in-flight leaf sticks out past the page edge; never show a scrollbar
+       or let it bleed outside the reader. */
+    overflow: hidden;
+  }
+  #viewer {
+    position: absolute;
+    inset: 0;
+    box-sizing: border-box;
+  }
+  /* Painted over the page while it turns, so the leaf looks like it curves away
+     from the light rather than simply rotating. Sits after #viewer, so it is on
+     top of whatever the engine rendered. */
+  #flip-shade {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    pointer-events: none;
+  }
+  /* epub.js injects its own iframe; make sure it never shows a scrollbar. */
+  #viewer iframe {
+    border: 0;
+  }
+  ::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* ---- search hits ----
+     Set by the runtime from the current theme. Both engines mark matches with
+     these, so a highlight looks the same whichever format is open. Styling them
+     from here rather than per-mark means a theme change recolours every existing
+     highlight for free — and a CSS rule outranks the SVG presentation attributes
+     epub.js puts on its own marks. */
+  :root {
+    --hit-fill: #4c6ef5;
+    --hit-opacity: 0.32;
+    --hit-blend: multiply;
+  }
+  .reader-hit {
+    fill: var(--hit-fill);
+    fill-opacity: var(--hit-opacity);
+    mix-blend-mode: var(--hit-blend);
+  }
+
+  /* ---- PDF ---- */
+  #pdf-stage {
+    position: absolute;
+    inset: 0;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    /* Panning a zoomed page must not also scroll or bounce the WebView. */
+    touch-action: none;
+  }
+  /* The page and its marks pan and zoom as one, so the highlights stay on the
+     words they belong to. */
+  #pdf-sheet {
+    position: relative;
+    transform-origin: center center;
+    /* Zooming re-rasterises, so only the pan/settle step is animated. */
+    will-change: transform;
+  }
+  #pdf-canvas {
+    display: block;
+    box-shadow: 0 1px 12px rgba(0, 0, 0, 0.18);
+  }
+  /* Outside the canvas on purpose: the canvas carries the theme's colour filter,
+     which would invert the highlight colour along with the page. */
+  #pdf-marks {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+  }
+  #pdf-marks span {
+    position: absolute;
+    background: var(--hit-fill);
+    opacity: var(--hit-opacity);
+    mix-blend-mode: var(--hit-blend);
+    border-radius: 2px;
+  }
+</style>
+<div id="scene">
+  <div id="viewer"></div>
+  <div id="flip-shade"></div>
+</div>
