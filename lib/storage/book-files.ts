@@ -1,7 +1,6 @@
 import { Directory, File, Paths } from 'expo-file-system';
-import { copyAsync as legacyCopyAsync } from 'expo-file-system/legacy';
 
-import { normalizeDocumentUri } from '@/lib/storage/document-uri';
+import { copyUriToFile } from '@/lib/storage/copy-file';
 
 const LIBRARY_DIRECTORY_NAME = 'books';
 const MAX_FILE_NAME_LENGTH = 120;
@@ -40,45 +39,13 @@ export async function copyDocumentToLibrary(
   const fileName = createUniqueFileName(directory, sanitizeFileName(originalName));
   const destination = new File(directory, fileName);
 
-  await copySourceFile(sourceUri, destination);
+  await copyUriToFile(sourceUri, destination);
 
   return {
     fileName,
     fileUri: destination.uri,
     fileSize: destination.exists ? destination.size : 0,
   };
-}
-
-async function copySourceFile(rawSourceUri: string, destination: File): Promise<void> {
-  const sourceUri = normalizeDocumentUri(rawSourceUri);
-
-  // Android pickers return content:// URIs. The legacy stream copy reads them
-  // through ContentResolver and avoids Expo Go's malformed cache file URIs.
-  if (sourceUri.startsWith('content://')) {
-    await legacyCopyAsync({ from: sourceUri, to: destination.uri });
-    return;
-  }
-
-  try {
-    const source = new File(sourceUri);
-
-    if (source.exists) {
-      await source.copy(destination);
-      return;
-    }
-  } catch (error) {
-    console.warn('File.copy modern gagal, mencoba stream copy.', error);
-  }
-
-  try {
-    if (destination.exists) {
-      destination.delete();
-    }
-  } catch (error) {
-    console.warn('Gagal membersihkan file tujuan sebelum stream copy.', error);
-  }
-
-  await legacyCopyAsync({ from: sourceUri, to: destination.uri });
 }
 
 /**

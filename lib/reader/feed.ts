@@ -22,6 +22,8 @@ export type FeedOptions = {
   format: BookFormat;
   startCfi?: string | null;
   mode: ReadingMode;
+  /** Ask the engine for title/author/cover only, without mounting the reader. */
+  metadataOnly?: boolean;
   onProgress?: (fraction: number) => void;
   isCancelled?: () => boolean;
 };
@@ -31,7 +33,7 @@ export async function feedBook(
   base64: string,
   options: FeedOptions
 ): Promise<boolean> {
-  const { format, startCfi, mode, onProgress, isCancelled } = options;
+  const { format, startCfi, mode, metadataOnly, onProgress, isCancelled } = options;
   const totalChunks = Math.max(1, Math.ceil(base64.length / CHUNK_SIZE));
 
   webview.injectJavaScript(jsBeginLoad());
@@ -51,6 +53,6 @@ export async function feedBook(
     return false;
   }
 
-  webview.injectJavaScript(jsOpen({ format, startCfi, mode }));
+  webview.injectJavaScript(jsOpen({ format, startCfi, mode, metadataOnly }));
   return true;
 }

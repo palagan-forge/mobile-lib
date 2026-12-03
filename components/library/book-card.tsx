@@ -1,10 +1,11 @@
 import { Badge } from '@/components/ui/badge';
+import { BookThumbnail } from '@/components/library/book-thumbnail';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import { fileTypeLabel, formatFileSize } from '@/lib/library/format';
 import type { Book } from '@/lib/library/types';
-import { FileText, MoreVertical } from 'lucide-react-native';
+import { MoreVertical } from 'lucide-react-native';
 import * as React from 'react';
 import { Pressable, View } from 'react-native';
 
@@ -29,9 +30,11 @@ function BookCardComponent({ book, onPress, onOpenActions }: BookCardProps) {
         onPress={onPress}
         accessibilityRole="button"
         accessibilityLabel={`${book.title}, ${fileLabel}, ${readLabel}`}>
-        <View className="border-border bg-muted h-16 w-12 items-center justify-center rounded-md border">
-          <Icon as={FileText} className="text-muted-foreground size-5" />
-        </View>
+        <BookThumbnail
+          uri={book.thumbnailUri}
+          className="h-16 w-12 shrink-0 rounded-md"
+          iconClassName="text-muted-foreground size-5"
+        />
 
         <View className="flex-1 gap-1.5">
           <Text className="text-base leading-5 font-medium" numberOfLines={2}>

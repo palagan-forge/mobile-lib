@@ -11,6 +11,7 @@ import {
   markBookOpened,
   updateBookGenre,
   updateBookReadingMode,
+  updateBookThumbnail,
   updateBookTitle,
   updateBookTotalPages,
   updateReadingProgress,
@@ -18,8 +19,14 @@ import {
 import { getErrorMessage } from '@/lib/library/errors';
 import { UNCATEGORIZED_GENRE } from '@/lib/library/format';
 import { importDocument } from '@/lib/library/import-book';
-import type { Book, ReadingMode } from '@/lib/library/types';
+import type { Book, ReadingMode, ThumbnailAsset } from '@/lib/library/types';
 import { deleteStoredBookFile } from '@/lib/storage/book-files';
+import {
+  deleteStoredThumbnail,
+  saveCustomThumbnail,
+  saveGeneratedThumbnail,
+} from '@/lib/storage/book-thumbnails';
+import { ThumbnailWorker } from '@/components/library/thumbnail-worker';
 
 const NOTICE_TIMEOUT_MS = 5000;
 
@@ -47,6 +54,9 @@ type LibraryContextValue = {
   ) => Promise<void>;
   setTotalPages: (id: string, totalPages: number) => Promise<void>;
   changeReadingMode: (id: string, mode: ReadingMode) => Promise<void>;
+  setCustomThumbnail: (id: string, asset: ThumbnailAsset) => Promise<void>;
+  resetThumbnail: (id: string) => Promise<void>;
+  requestThumbnail: (id: string) => void;
   dismissNotice: () => void;
 };
 
@@ -62,6 +72,10 @@ export function LibraryProvider({ children }: React.PropsWithChildren) {
 
   const importingRef = React.useRef(false);
   const noticeTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [thumbnailQueue, setThumbnailQueue] = React.useState<Book[]>([]);
+  const queuedThumbnailIdsRef = React.useRef(new Set<string>());
+  const attemptedThumbnailIdsRef = React.useRef(new Set<string>());
+  const customThumbnailIdsRef = React.useRef(new Set<string>());
 
   const dismissNotice = React.useCallback(() => {
     if (noticeTimerRef.current) {
@@ -83,6 +97,94 @@ export function LibraryProvider({ children }: React.PropsWithChildren) {
       noticeTimerRef.current = null;
     }, NOTICE_TIMEOUT_MS);
   }, []);
+
+  const removeThumbnailFromQueue = React.useCallback((bookId: string) => {
+    queuedThumbnailIdsRef.current.delete(bookId);
+    setThumbnailQueue((current) => current.filter((book) => book.id !== bookId));
+  }, []);
+
+  const enqueueThumbnail = React.useCallback((book: Book) => {
+    if (book.fileType !== 'pdf' && book.fileType !== 'epub') {
+      return;
+    }
+
+    if (queuedThumbnailIdsRef.current.has(book.id)) {
+      return;
+    }
+
+    queuedThumbnailIdsRef.current.add(book.id);
+    setThumbnailQueue((current) => [...current, book]);
+  }, []);
+
+  const handleThumbnailReady = React.useCallback(
+    async (bookId: string, cover: string) => {
+      let savedUri: string | null = null;
+
+      try {
+        const current = await getBookById(bookId);
+
+        if (
+          !current ||
+          current.thumbnailSource === 'custom' ||
+          customThumbnailIdsRef.current.has(bookId)
+        ) {
+          return;
+        }
+
+        savedUri = await saveGeneratedThumbnail(bookId, cover);
+        await updateBookThumbnail(bookId, savedUri, 'auto');
+
+        setBooks((currentBooks) =>
+          currentBooks.map((book) =>
+            book.id === bookId
+              ? { ...book, thumbnailUri: savedUri, thumbnailSource: 'auto' as const }
+              : book
+          )
+        );
+      } catch (error) {
+        if (savedUri) {
+          try {
+            deleteStoredThumbnail(savedUri);
+          } catch (cleanupError) {
+            console.warn('Gagal membersihkan thumbnail yang gagal disimpan.', cleanupError);
+          }
+        }
+
+        console.warn(`Gagal menyimpan thumbnail untuk buku "${bookId}".`, error);
+      } finally {
+        removeThumbnailFromQueue(bookId);
+      }
+    },
+    [removeThumbnailFromQueue]
+  );
+
+  const handleThumbnailError = React.useCallback(
+    (bookId: string, error: unknown) => {
+      console.warn(`Gagal membuat thumbnail untuk buku "${bookId}".`, error);
+      removeThumbnailFromQueue(bookId);
+    },
+    [removeThumbnailFromQueue]
+  );
+
+  // Existing books and fresh imports get their auto thumbnail in the
+  // background. Each book is attempted once per app session; a custom
+  // thumbnail or a failed attempt stops the loop for that book.
+  React.useEffect(() => {
+    if (isLoading) {
+      return;
+    }
+
+    for (const book of books) {
+      if (
+        (book.fileType === 'pdf' || book.fileType === 'epub') &&
+        !book.thumbnailUri &&
+        !attemptedThumbnailIdsRef.current.has(book.id)
+      ) {
+        attemptedThumbnailIdsRef.current.add(book.id);
+        enqueueThumbnail(book);
+      }
+    }
+  }, [books, enqueueThumbnail, isLoading]);
 
   const refresh = React.useCallback(async () => {
     try {
@@ -225,10 +327,22 @@ export function LibraryProvider({ children }: React.PropsWithChildren) {
         console.warn('Gagal menghapus file buku dari penyimpanan internal.', error);
       }
 
+      if (book.thumbnailUri) {
+        try {
+          deleteStoredThumbnail(book.thumbnailUri);
+        } catch (error) {
+          console.warn('Gagal menghapus thumbnail buku dari penyimpanan internal.', error);
+        }
+      }
+
+      attemptedThumbnailIdsRef.current.delete(id);
+      customThumbnailIdsRef.current.delete(id);
+      removeThumbnailFromQueue(id);
+
       await refresh();
       showNotice({ kind: 'success', message: 'Buku dihapus dari perpustakaan.' });
     },
-    [books, refresh, showNotice]
+    [books, refresh, removeThumbnailFromQueue, showNotice]
   );
 
   const markOpened = React.useCallback(async (id: string) => {
@@ -289,6 +403,100 @@ export function LibraryProvider({ children }: React.PropsWithChildren) {
     );
   }, []);
 
+  const setCustomThumbnail = React.useCallback(
+    async (id: string, asset: ThumbnailAsset) => {
+      const book = books.find((item) => item.id === id) ?? (await getBookById(id));
+
+      if (!book) {
+        throw new Error('Buku tidak ditemukan.');
+      }
+
+      const wasCustom = book.thumbnailSource === 'custom';
+      customThumbnailIdsRef.current.add(id);
+
+      let nextUri: string | null = null;
+
+      try {
+        nextUri = await saveCustomThumbnail(id, asset.uri);
+        await updateBookThumbnail(id, nextUri, 'custom');
+      } catch (error) {
+        if (nextUri) {
+          try {
+            deleteStoredThumbnail(nextUri);
+          } catch (cleanupError) {
+            console.warn('Gagal membersihkan thumbnail baru yang gagal disimpan.', cleanupError);
+          }
+        }
+
+        if (!wasCustom) {
+          customThumbnailIdsRef.current.delete(id);
+        }
+
+        throw error;
+      }
+
+      if (book.thumbnailUri && book.thumbnailUri !== nextUri) {
+        try {
+          deleteStoredThumbnail(book.thumbnailUri);
+        } catch (error) {
+          console.warn('Gagal menghapus thumbnail lama.', error);
+        }
+      }
+
+      removeThumbnailFromQueue(id);
+      setBooks((current) =>
+        current.map((item) =>
+          item.id === id
+            ? { ...item, thumbnailUri: nextUri, thumbnailSource: 'custom' as const }
+            : item
+        )
+      );
+    },
+    [books, removeThumbnailFromQueue]
+  );
+
+  const resetThumbnail = React.useCallback(
+    async (id: string) => {
+      const book = books.find((item) => item.id === id) ?? (await getBookById(id));
+
+      if (!book) {
+        throw new Error('Buku tidak ditemukan.');
+      }
+
+      await updateBookThumbnail(id, null, 'auto');
+
+      if (book.thumbnailUri) {
+        try {
+          deleteStoredThumbnail(book.thumbnailUri);
+        } catch (error) {
+          console.warn('Gagal menghapus thumbnail pilihan pengguna.', error);
+        }
+      }
+
+      const nextBook: Book = { ...book, thumbnailUri: null, thumbnailSource: 'auto' };
+      customThumbnailIdsRef.current.delete(id);
+      attemptedThumbnailIdsRef.current.delete(id);
+      setBooks((current) => current.map((item) => (item.id === id ? nextBook : item)));
+      removeThumbnailFromQueue(id);
+      enqueueThumbnail(nextBook);
+    },
+    [books, enqueueThumbnail, removeThumbnailFromQueue]
+  );
+
+  const requestThumbnail = React.useCallback(
+    (id: string) => {
+      const book = books.find((item) => item.id === id);
+
+      if (!book || book.thumbnailSource === 'custom' || book.thumbnailUri) {
+        return;
+      }
+
+      attemptedThumbnailIdsRef.current.delete(id);
+      enqueueThumbnail(book);
+    },
+    [books, enqueueThumbnail]
+  );
+
   const value = React.useMemo<LibraryContextValue>(
     () => ({
       books,
@@ -306,6 +514,9 @@ export function LibraryProvider({ children }: React.PropsWithChildren) {
       saveProgress,
       setTotalPages,
       changeReadingMode,
+      setCustomThumbnail,
+      resetThumbnail,
+      requestThumbnail,
       dismissNotice,
     }),
     [
@@ -324,11 +535,28 @@ export function LibraryProvider({ children }: React.PropsWithChildren) {
       saveProgress,
       setTotalPages,
       changeReadingMode,
+      setCustomThumbnail,
+      resetThumbnail,
+      requestThumbnail,
       dismissNotice,
     ]
   );
 
-  return <LibraryContext.Provider value={value}>{children}</LibraryContext.Provider>;
+  const activeThumbnailBook = thumbnailQueue[0] ?? null;
+
+  return (
+    <LibraryContext.Provider value={value}>
+      {children}
+      {activeThumbnailBook ? (
+        <ThumbnailWorker
+          key={activeThumbnailBook.id}
+          book={activeThumbnailBook}
+          onReady={handleThumbnailReady}
+          onError={handleThumbnailError}
+        />
+      ) : null}
+    </LibraryContext.Provider>
+  );
 }
 
 export function useLibrary(): LibraryContextValue {

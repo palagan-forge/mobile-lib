@@ -71,6 +71,12 @@ Sebelumnya/Berikutnya bar; **scroll** renders the book as one continuous vertica
 page-turn controls. The mode is picked on the book detail screen and stored per book in SQLite.
 Both PDF and EPUB support both modes.
 
+Book cards and the detail screen show a cover thumbnail. The automatic thumbnail is a render of
+page one for PDF and the embedded cover (or the first image on the first page) for EPUB. If that
+fails, the detail screen can pick a custom image from the gallery; **Pakai halaman 1** restores the
+automatic one. Thumbnail files live in the app-owned `thumbnails/` directory and are tracked by
+`thumbnail_uri` / `thumbnail_source` in SQLite.
+
 After upgrading `pdfjs-dist`, `epubjs` or `jszip`, rebuild the inlined bundle:
 
 ```bash

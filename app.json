@@ -35,7 +35,13 @@
         }
       ],
       "expo-status-bar",
-      "expo-sqlite"
+      "expo-sqlite",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Aplikasi membutuhkan akses ke foto untuk memilih thumbnail buku."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true

@@ -44,6 +44,10 @@ const MIGRATIONS: readonly string[] = [
   `
   ALTER TABLE books ADD COLUMN reading_mode TEXT NOT NULL DEFAULT 'paged';
   `,
+  `
+  ALTER TABLE books ADD COLUMN thumbnail_uri TEXT;
+  ALTER TABLE books ADD COLUMN thumbnail_source TEXT NOT NULL DEFAULT 'auto';
+  `,
 ];
 
 let databasePromise: Promise<SQLite.SQLiteDatabase> | null = null;

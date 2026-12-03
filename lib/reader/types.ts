@@ -23,6 +23,15 @@ export type ReaderLocation = {
 export type ReaderMessage =
   | { type: 'ready' }
   | {
+      type: 'metadata';
+      format: BookFormat;
+      title: string;
+      author: string;
+      publisher: string;
+      cover: string | null;
+      pageCount: number | null;
+    }
+  | {
       type: 'opened';
       format: BookFormat;
       title: string;

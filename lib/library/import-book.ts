@@ -27,6 +27,8 @@ export async function importDocument(asset: DocumentPickerAsset): Promise<Book> 
     progressPercent: 0,
     totalPages: null,
     readingMode: 'paged',
+    thumbnailUri: null,
+    thumbnailSource: 'auto',
     createdAt: now,
     lastOpenedAt: now,
   };

@@ -1,4 +1,5 @@
 import { BookActionsDialog, type BookDialogStep } from '@/components/library/book-actions-dialog';
+import { BookThumbnail } from '@/components/library/book-thumbnail';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -11,17 +12,36 @@ import { fileTypeLabel, formatDate, formatFileSize } from '@/lib/library/format'
 import { useLibrary } from '@/lib/library/library-provider';
 import type { ReadingMode } from '@/lib/library/types';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { ArrowLeft, BookOpen, BookX, FileText, Tag, Trash2 } from 'lucide-react-native';
+import * as ImagePicker from 'expo-image-picker';
+import {
+  ArrowLeft,
+  BookOpen,
+  BookX,
+  ImagePlus,
+  RotateCcw,
+  Tag,
+  Trash2,
+} from 'lucide-react-native';
 import * as React from 'react';
-import { ActivityIndicator, Pressable, ScrollView, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 export default function BookDetailScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const params = useLocalSearchParams<{ id: string }>();
-  const { books, isLoading, markOpened, changeGenre, renameBook, removeBook, changeReadingMode } =
-    useLibrary();
+  const {
+    books,
+    isLoading,
+    markOpened,
+    changeGenre,
+    renameBook,
+    removeBook,
+    changeReadingMode,
+    setCustomThumbnail,
+    resetThumbnail,
+    requestThumbnail,
+  } = useLibrary();
 
   const book = React.useMemo(
     () => books.find((item) => item.id === params.id) ?? null,
@@ -31,6 +51,8 @@ export default function BookDetailScreen() {
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [dialogStep, setDialogStep] = React.useState<BookDialogStep>('genre');
   const [modeError, setModeError] = React.useState<string | null>(null);
+  const [thumbBusy, setThumbBusy] = React.useState(false);
+  const [thumbError, setThumbError] = React.useState<string | null>(null);
 
   const bookId = book?.id;
 
@@ -40,6 +62,7 @@ export default function BookDetailScreen() {
     }
 
     setModeError(null);
+    setThumbError(null);
     void markOpened(bookId);
   }, [bookId, markOpened]);
 
@@ -60,6 +83,82 @@ export default function BookDetailScreen() {
     } catch (error) {
       setModeError(getErrorMessage(error));
     }
+  }
+
+  async function handlePickThumbnail() {
+    if (!book || thumbBusy) {
+      return;
+    }
+
+    setThumbError(null);
+    setThumbBusy(true);
+
+    try {
+      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+
+      if (!permission.granted) {
+        throw new Error('Izin akses galeri diperlukan untuk memilih thumbnail.');
+      }
+
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        aspect: [3, 4],
+        quality: 0.85,
+      });
+
+      if (result.canceled) {
+        return;
+      }
+
+      const asset = result.assets[0];
+
+      if (!asset) {
+        return;
+      }
+
+      await setCustomThumbnail(book.id, { uri: asset.uri });
+    } catch (error) {
+      setThumbError(getErrorMessage(error));
+    } finally {
+      setThumbBusy(false);
+    }
+  }
+
+  async function applyResetThumbnail(id: string) {
+    setThumbBusy(true);
+    setThumbError(null);
+
+    try {
+      await resetThumbnail(id);
+    } catch (error) {
+      setThumbError(getErrorMessage(error));
+    } finally {
+      setThumbBusy(false);
+    }
+  }
+
+  function handleResetThumbnail() {
+    if (!book || thumbBusy) {
+      return;
+    }
+
+    const id = book.id;
+
+    Alert.alert(
+      'Pakai thumbnail halaman pertama?',
+      'Thumbnail pilihanmu akan dihapus dan diganti dengan halaman pertama buku.',
+      [
+        { text: 'Batal', style: 'cancel' },
+        {
+          text: 'Ganti',
+          style: 'destructive',
+          onPress: () => {
+            void applyResetThumbnail(id);
+          },
+        },
+      ]
+    );
   }
 
   function goBack() {
@@ -126,12 +225,62 @@ export default function BookDetailScreen() {
             contentContainerStyle={{ paddingBottom: insets.bottom + 32 }}>
             <View className="gap-6 px-4 pt-6">
               <View className="items-center gap-4">
-                <View className="border-border bg-muted h-40 w-28 items-center justify-center rounded-xl border shadow-sm shadow-black/5">
-                  <Icon as={FileText} className="text-muted-foreground size-10" />
-                  <Text className="text-muted-foreground mt-2 text-xs font-semibold tracking-widest">
-                    {fileTypeLabel(book.fileType, book.fileName)}
-                  </Text>
+                <BookThumbnail
+                  uri={book.thumbnailUri}
+                  label={fileTypeLabel(book.fileType, book.fileName)}
+                  className="h-40 w-28 rounded-xl shadow-sm shadow-black/5"
+                  iconClassName="text-muted-foreground size-10"
+                  labelClassName="text-muted-foreground mt-2 text-xs font-semibold tracking-widest"
+                />
+
+                <View className="flex-row items-center gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={thumbBusy}
+                    onPress={() => void handlePickThumbnail()}>
+                    {thumbBusy ? (
+                      <ActivityIndicator size="small" />
+                    ) : (
+                      <Icon as={ImagePlus} className="size-4" />
+                    )}
+                    <Text>{book.thumbnailUri ? 'Ganti thumbnail' : 'Pilih thumbnail'}</Text>
+                  </Button>
+
+                  {book.thumbnailSource === 'custom' ? (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={thumbBusy}
+                      onPress={handleResetThumbnail}>
+                      <Icon as={RotateCcw} className="size-4" />
+                      <Text>Pakai halaman 1</Text>
+                    </Button>
+                  ) : !book.thumbnailUri && canRead ? (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={thumbBusy}
+                      onPress={() => requestThumbnail(book.id)}>
+                      <Icon as={RotateCcw} className="size-4" />
+                      <Text>Ambil halaman 1</Text>
+                    </Button>
+                  ) : null}
                 </View>
+
+                {thumbError ? (
+                  <Text className="text-destructive text-center text-xs leading-4">{thumbError}</Text>
+                ) : (
+                  <Text className="text-muted-foreground text-center text-xs leading-4">
+                    {book.thumbnailSource === 'custom'
+                      ? 'Thumbnail dari galeri.'
+                      : book.thumbnailUri
+                        ? 'Thumbnail otomatis dari halaman pertama.'
+                        : canRead
+                          ? 'Thumbnail halaman pertama belum tersedia.'
+                          : 'Thumbnail belum tersedia untuk file ini.'}
+                  </Text>
+                )}
 
                 <View className="items-center gap-2">
                   <Text className="text-center text-xl leading-7 font-semibold" numberOfLines={3}>

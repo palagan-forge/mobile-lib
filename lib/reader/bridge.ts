@@ -42,6 +42,7 @@ export function jsOpen(options: {
   format: BookFormat;
   startCfi?: string | null;
   mode: ReadingMode;
+  metadataOnly?: boolean;
 }): string {
   return statement(`window.Reader.open(${literal(options)})`);
 }

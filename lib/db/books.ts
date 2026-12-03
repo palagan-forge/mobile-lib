@@ -5,6 +5,7 @@ import {
   type BookFileType,
   type BookRow,
   type ReadingMode,
+  type ThumbnailSource,
 } from '@/lib/library/types';
 
 function toFileType(value: string): BookFileType {
@@ -13,6 +14,10 @@ function toFileType(value: string): BookFileType {
 
 function toReadingMode(value: string): ReadingMode {
   return value === 'scroll' ? 'scroll' : 'paged';
+}
+
+function toThumbnailSource(value: string): ThumbnailSource {
+  return value === 'custom' ? 'custom' : 'auto';
 }
 
 function toBook(row: BookRow): Book {
@@ -28,6 +33,8 @@ function toBook(row: BookRow): Book {
     progressPercent: row.progress_percent ?? 0,
     totalPages: row.total_pages,
     readingMode: toReadingMode(row.reading_mode),
+    thumbnailUri: row.thumbnail_uri,
+    thumbnailSource: toThumbnailSource(row.thumbnail_source),
     createdAt: row.created_at,
     lastOpenedAt: row.last_opened_at,
   };
@@ -64,8 +71,9 @@ export async function insertBook(book: Book): Promise<void> {
   await database.runAsync(
     `INSERT INTO books (
        id, title, file_name, file_uri, file_type, file_size,
-       genre, last_position, reading_mode, created_at, last_opened_at
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+       genre, last_position, reading_mode, thumbnail_uri, thumbnail_source,
+       created_at, last_opened_at
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
     book.id,
     book.title,
     book.fileName,
@@ -75,6 +83,8 @@ export async function insertBook(book: Book): Promise<void> {
     book.genre,
     book.lastPosition,
     book.readingMode,
+    book.thumbnailUri,
+    book.thumbnailSource,
     book.createdAt,
     book.lastOpenedAt
   );
@@ -83,6 +93,24 @@ export async function insertBook(book: Book): Promise<void> {
 export async function updateBookReadingMode(id: string, mode: ReadingMode): Promise<void> {
   const database = await getDatabase();
   const result = await database.runAsync('UPDATE books SET reading_mode = ? WHERE id = ?;', mode, id);
+
+  if (result.changes === 0) {
+    throw new Error('Buku tidak ditemukan.');
+  }
+}
+
+export async function updateBookThumbnail(
+  id: string,
+  thumbnailUri: string | null,
+  source: ThumbnailSource
+): Promise<void> {
+  const database = await getDatabase();
+  const result = await database.runAsync(
+    'UPDATE books SET thumbnail_uri = ?, thumbnail_source = ? WHERE id = ?;',
+    thumbnailUri,
+    source,
+    id
+  );
 
   if (result.changes === 0) {
     throw new Error('Buku tidak ditemukan.');

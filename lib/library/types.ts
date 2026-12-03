@@ -4,6 +4,12 @@ export type BookFileType = (typeof BOOK_FILE_TYPES)[number];
 
 export type ReadingMode = 'paged' | 'scroll';
 
+export type ThumbnailSource = 'auto' | 'custom';
+
+export type ThumbnailAsset = {
+  uri: string;
+};
+
 export type Book = {
   id: string;
   title: string;
@@ -16,6 +22,8 @@ export type Book = {
   progressPercent: number;
   totalPages: number | null;
   readingMode: ReadingMode;
+  thumbnailUri: string | null;
+  thumbnailSource: ThumbnailSource;
   createdAt: number;
   lastOpenedAt: number;
 };
@@ -32,6 +40,8 @@ export type BookRow = {
   progress_percent: number;
   total_pages: number | null;
   reading_mode: string;
+  thumbnail_uri: string | null;
+  thumbnail_source: string;
   created_at: number;
   last_opened_at: number;
 };
