@@ -26,6 +26,7 @@ export async function importDocument(asset: DocumentPickerAsset): Promise<Book> 
     lastPosition: null,
     progressPercent: 0,
     totalPages: null,
+    readingMode: 'paged',
     createdAt: now,
     lastOpenedAt: now,
   };

@@ -41,6 +41,9 @@ const MIGRATIONS: readonly string[] = [
   ALTER TABLE books ADD COLUMN progress_percent REAL NOT NULL DEFAULT 0;
   ALTER TABLE notes ADD COLUMN position_label TEXT;
   `,
+  `
+  ALTER TABLE books ADD COLUMN reading_mode TEXT NOT NULL DEFAULT 'paged';
+  `,
 ];
 
 let databasePromise: Promise<SQLite.SQLiteDatabase> | null = null;

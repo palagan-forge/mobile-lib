@@ -199,6 +199,7 @@ export default function ReaderScreen() {
 
     void feedBook(webview, base64, {
       format,
+      mode: book.readingMode,
       startCfi: book.lastPosition,
       onProgress: setLoadProgress,
       isCancelled: () => cancelledRef.current,
@@ -415,7 +416,12 @@ export default function ReaderScreen() {
         </View>
       ) : (
         <>
-          <View className="flex-1" style={{ backgroundColor: palette.bg }}>
+          <View
+            className="flex-1"
+            style={{
+              backgroundColor: palette.bg,
+              paddingBottom: book.readingMode === 'scroll' ? insets.bottom : 0,
+            }}>
             <WebView
               ref={webviewRef}
               source={readerSource}
@@ -424,7 +430,7 @@ export default function ReaderScreen() {
               androidLayerType="hardware"
               setSupportMultipleWindows={false}
               javaScriptCanOpenWindowsAutomatically={false}
-              scrollEnabled={false}
+              scrollEnabled={book.readingMode === 'scroll'}
               overScrollMode="never"
               setBuiltInZoomControls={false}
               setDisplayZoomControls={false}
@@ -468,31 +474,33 @@ export default function ReaderScreen() {
             ) : null}
           </View>
 
-          <View
-            className="border-border bg-background flex-row items-center justify-between gap-2 border-t px-3"
-            style={{ paddingBottom: insets.bottom + 6, paddingTop: 6 }}>
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={!isRendered || location?.atStart !== false}
-              onPress={() => webviewRef.current?.injectJavaScript(jsPrev())}>
-              <Icon as={ChevronLeft} className="size-4" />
-              <Text>Sebelumnya</Text>
-            </Button>
+          {book.readingMode === 'paged' ? (
+            <View
+              className="border-border bg-background flex-row items-center justify-between gap-2 border-t px-3"
+              style={{ paddingBottom: insets.bottom + 6, paddingTop: 6 }}>
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={!isRendered || location?.atStart !== false}
+                onPress={() => webviewRef.current?.injectJavaScript(jsPrev())}>
+                <Icon as={ChevronLeft} className="size-4" />
+                <Text>Sebelumnya</Text>
+              </Button>
 
-            <Text className="text-muted-foreground flex-1 text-center text-xs" numberOfLines={1}>
-              {statusLabel ?? '—'}
-            </Text>
+              <Text className="text-muted-foreground flex-1 text-center text-xs" numberOfLines={1}>
+                {statusLabel ?? '—'}
+              </Text>
 
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={!isRendered || location?.atEnd !== false}
-              onPress={() => webviewRef.current?.injectJavaScript(jsNext())}>
-              <Text>Berikutnya</Text>
-              <Icon as={ChevronRight} className="size-4" />
-            </Button>
-          </View>
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={!isRendered || location?.atEnd !== false}
+                onPress={() => webviewRef.current?.injectJavaScript(jsNext())}>
+                <Text>Berikutnya</Text>
+                <Icon as={ChevronRight} className="size-4" />
+              </Button>
+            </View>
+          ) : null}
         </>
       )}
 

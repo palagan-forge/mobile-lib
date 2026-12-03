@@ -1,5 +1,6 @@
 import { jsBeginLoad, jsOpen, jsPushChunk } from '@/lib/reader/bridge';
 import type { BookFormat } from '@/lib/reader/types';
+import type { ReadingMode } from '@/lib/library/types';
 
 type WebViewBridge = {
   injectJavaScript: (script: string) => void;
@@ -20,6 +21,7 @@ function yieldToUi(): Promise<void> {
 export type FeedOptions = {
   format: BookFormat;
   startCfi?: string | null;
+  mode: ReadingMode;
   onProgress?: (fraction: number) => void;
   isCancelled?: () => boolean;
 };
@@ -29,7 +31,7 @@ export async function feedBook(
   base64: string,
   options: FeedOptions
 ): Promise<boolean> {
-  const { format, startCfi, onProgress, isCancelled } = options;
+  const { format, startCfi, mode, onProgress, isCancelled } = options;
   const totalChunks = Math.max(1, Math.ceil(base64.length / CHUNK_SIZE));
 
   webview.injectJavaScript(jsBeginLoad());
@@ -49,6 +51,6 @@ export async function feedBook(
     return false;
   }
 
-  webview.injectJavaScript(jsOpen({ format, startCfi }));
+  webview.injectJavaScript(jsOpen({ format, startCfi, mode }));
   return true;
 }

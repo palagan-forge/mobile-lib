@@ -107,6 +107,36 @@
     mix-blend-mode: var(--hit-blend);
     border-radius: 2px;
   }
+
+  /* ---- PDF scroll mode ---- */
+  #pdf-scroll {
+    position: absolute;
+    inset: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+  }
+  #pdf-scroll .pdf-page-slot {
+    position: relative;
+    margin: 0 auto 16px;
+  }
+  #pdf-scroll canvas {
+    display: block;
+  }
+  #pdf-scroll .pdf-page-marks {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+  }
+  #pdf-scroll .pdf-page-marks span {
+    position: absolute;
+    background: var(--hit-fill);
+    opacity: var(--hit-opacity);
+    mix-blend-mode: var(--hit-blend);
+    border-radius: 2px;
+  }
 </style>
 <div id="scene">
   <div id="viewer"></div>

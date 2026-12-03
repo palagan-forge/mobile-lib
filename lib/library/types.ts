@@ -2,6 +2,8 @@ export const BOOK_FILE_TYPES = ['pdf', 'epub', 'other'] as const;
 
 export type BookFileType = (typeof BOOK_FILE_TYPES)[number];
 
+export type ReadingMode = 'paged' | 'scroll';
+
 export type Book = {
   id: string;
   title: string;
@@ -13,6 +15,7 @@ export type Book = {
   lastPosition: string | null;
   progressPercent: number;
   totalPages: number | null;
+  readingMode: ReadingMode;
   createdAt: number;
   lastOpenedAt: number;
 };
@@ -28,6 +31,7 @@ export type BookRow = {
   last_position: string | null;
   progress_percent: number;
   total_pages: number | null;
+  reading_mode: string;
   created_at: number;
   last_opened_at: number;
 };

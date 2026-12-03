@@ -66,6 +66,11 @@ PDF and EPUB are rendered offline by pdf.js and epub.js inside `react-native-web
 viewer module is required, so the reader runs in Expo Go. The viewer libraries are inlined into
 `lib/reader/generated/vendor.ts` at build time so the reader never needs a network.
 
+Each book remembers its reading mode. **Paged** keeps the tap zones and the
+Sebelumnya/Berikutnya bar; **scroll** renders the book as one continuous vertical strip with no
+page-turn controls. The mode is picked on the book detail screen and stored per book in SQLite.
+Both PDF and EPUB support both modes.
+
 After upgrading `pdfjs-dist`, `epubjs` or `jszip`, rebuild the inlined bundle:
 
 ```bash

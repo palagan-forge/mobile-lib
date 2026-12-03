@@ -2,11 +2,14 @@ import { BookActionsDialog, type BookDialogStep } from '@/components/library/boo
 import { ThemeToggle } from '@/components/theme-toggle';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Chip } from '@/components/ui/chip';
 import { Icon } from '@/components/ui/icon';
 import { Separator } from '@/components/ui/separator';
 import { Text } from '@/components/ui/text';
+import { getErrorMessage } from '@/lib/library/errors';
 import { fileTypeLabel, formatDate, formatFileSize } from '@/lib/library/format';
 import { useLibrary } from '@/lib/library/library-provider';
+import type { ReadingMode } from '@/lib/library/types';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ArrowLeft, BookOpen, BookX, FileText, Tag, Trash2 } from 'lucide-react-native';
 import * as React from 'react';
@@ -17,7 +20,8 @@ export default function BookDetailScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const params = useLocalSearchParams<{ id: string }>();
-  const { books, isLoading, markOpened, changeGenre, renameBook, removeBook } = useLibrary();
+  const { books, isLoading, markOpened, changeGenre, renameBook, removeBook, changeReadingMode } =
+    useLibrary();
 
   const book = React.useMemo(
     () => books.find((item) => item.id === params.id) ?? null,
@@ -26,6 +30,7 @@ export default function BookDetailScreen() {
 
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [dialogStep, setDialogStep] = React.useState<BookDialogStep>('genre');
+  const [modeError, setModeError] = React.useState<string | null>(null);
 
   const bookId = book?.id;
 
@@ -34,12 +39,27 @@ export default function BookDetailScreen() {
       return;
     }
 
+    setModeError(null);
     void markOpened(bookId);
   }, [bookId, markOpened]);
 
   function openDialog(step: BookDialogStep) {
     setDialogStep(step);
     setDialogOpen(true);
+  }
+
+  async function handleReadingMode(mode: ReadingMode) {
+    if (!book || book.readingMode === mode) {
+      return;
+    }
+
+    setModeError(null);
+
+    try {
+      await changeReadingMode(book.id, mode);
+    } catch (error) {
+      setModeError(getErrorMessage(error));
+    }
   }
 
   function goBack() {
@@ -147,6 +167,34 @@ export default function BookDetailScreen() {
                   </Text>
                 ) : null}
               </View>
+
+              {canRead ? (
+                <View className="border-border bg-card gap-3 rounded-xl border p-4">
+                  <View className="gap-0.5">
+                    <Text className="text-sm font-semibold">Mode baca</Text>
+                    <Text className="text-muted-foreground text-xs leading-4">
+                      {book.readingMode === 'scroll'
+                        ? 'Gulir halaman terus-menerus. Tombol dan ketukan pindah halaman dinonaktifkan.'
+                        : 'Pindah halaman dengan ketukan di sisi layar atau tombol Sebelumnya/Berikutnya.'}
+                    </Text>
+                  </View>
+
+                  <View className="flex-row gap-2">
+                    <Chip
+                      label="Halaman"
+                      selected={book.readingMode === 'paged'}
+                      onPress={() => void handleReadingMode('paged')}
+                    />
+                    <Chip
+                      label="Scroll"
+                      selected={book.readingMode === 'scroll'}
+                      onPress={() => void handleReadingMode('scroll')}
+                    />
+                  </View>
+
+                  {modeError ? <Text className="text-destructive text-xs">{modeError}</Text> : null}
+                </View>
+              ) : null}
 
               <View className="border-border bg-card rounded-xl border p-4">
                 <InfoRow label="Genre">

@@ -1,4 +1,5 @@
 import type { BookFormat, ReaderMessage, ReaderPalette } from '@/lib/reader/types';
+import type { ReadingMode } from '@/lib/library/types';
 
 type VendorModule = typeof import('@/lib/reader/generated/vendor');
 
@@ -37,7 +38,11 @@ export function jsPushChunk(chunk: string): string {
   return statement(`window.Reader.pushChunk(${literal(chunk)})`);
 }
 
-export function jsOpen(options: { format: BookFormat; startCfi?: string | null }): string {
+export function jsOpen(options: {
+  format: BookFormat;
+  startCfi?: string | null;
+  mode: ReadingMode;
+}): string {
   return statement(`window.Reader.open(${literal(options)})`);
 }
 

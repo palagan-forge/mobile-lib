@@ -10,6 +10,7 @@ import {
   listGenres,
   markBookOpened,
   updateBookGenre,
+  updateBookReadingMode,
   updateBookTitle,
   updateBookTotalPages,
   updateReadingProgress,
@@ -17,7 +18,7 @@ import {
 import { getErrorMessage } from '@/lib/library/errors';
 import { UNCATEGORIZED_GENRE } from '@/lib/library/format';
 import { importDocument } from '@/lib/library/import-book';
-import type { Book } from '@/lib/library/types';
+import type { Book, ReadingMode } from '@/lib/library/types';
 import { deleteStoredBookFile } from '@/lib/storage/book-files';
 
 const NOTICE_TIMEOUT_MS = 5000;
@@ -45,6 +46,7 @@ type LibraryContextValue = {
     progress: { position: string; percentage: number | null; totalPages: number | null }
   ) => Promise<void>;
   setTotalPages: (id: string, totalPages: number) => Promise<void>;
+  changeReadingMode: (id: string, mode: ReadingMode) => Promise<void>;
   dismissNotice: () => void;
 };
 
@@ -280,6 +282,13 @@ export function LibraryProvider({ children }: React.PropsWithChildren) {
     setBooks((current) => current.map((book) => (book.id === id ? { ...book, totalPages } : book)));
   }, []);
 
+  const changeReadingMode = React.useCallback(async (id: string, mode: ReadingMode) => {
+    await updateBookReadingMode(id, mode);
+    setBooks((current) =>
+      current.map((book) => (book.id === id ? { ...book, readingMode: mode } : book))
+    );
+  }, []);
+
   const value = React.useMemo<LibraryContextValue>(
     () => ({
       books,
@@ -296,6 +305,7 @@ export function LibraryProvider({ children }: React.PropsWithChildren) {
       markOpened,
       saveProgress,
       setTotalPages,
+      changeReadingMode,
       dismissNotice,
     }),
     [
@@ -313,6 +323,7 @@ export function LibraryProvider({ children }: React.PropsWithChildren) {
       markOpened,
       saveProgress,
       setTotalPages,
+      changeReadingMode,
       dismissNotice,
     ]
   );
