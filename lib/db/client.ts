@@ -36,6 +36,11 @@ const MIGRATIONS: readonly string[] = [
 
   CREATE INDEX IF NOT EXISTS idx_notes_book_id ON notes (book_id);
   `,
+  `
+  ALTER TABLE books ADD COLUMN total_pages INTEGER DEFAULT NULL;
+  ALTER TABLE books ADD COLUMN progress_percent REAL NOT NULL DEFAULT 0;
+  ALTER TABLE notes ADD COLUMN position_label TEXT;
+  `,
 ];
 
 let databasePromise: Promise<SQLite.SQLiteDatabase> | null = null;

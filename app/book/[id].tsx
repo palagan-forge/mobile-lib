@@ -51,7 +51,18 @@ export default function BookDetailScreen() {
     router.replace('/');
   }
 
-  const readLabel = book?.lastPosition ? 'Lanjut membaca' : 'Belum dibaca';
+  const readLabel = book?.lastPosition
+    ? (book.progressPercent ?? 0) >= 1
+      ? `${Math.round(book.progressPercent)}% dibaca`
+      : 'Lanjut membaca'
+    : 'Belum dibaca';
+  const canRead = book?.fileType === 'pdf' || book?.fileType === 'epub';
+  const totalPagesLabel =
+    book && book.totalPages
+      ? book.fileType === 'epub'
+        ? `≈ ${book.totalPages} halaman (estimasi)`
+        : `${book.totalPages} halaman`
+      : 'Belum diketahui';
 
   return (
     <View className="bg-background flex-1">
@@ -120,6 +131,23 @@ export default function BookDetailScreen() {
                 </View>
               </View>
 
+              <View className="gap-2">
+                <Button
+                  className="w-full"
+                  disabled={!canRead}
+                  onPress={() =>
+                    book && router.push({ pathname: '/reader/[id]', params: { id: book.id } })
+                  }>
+                  <Icon as={BookOpen} className="size-4" />
+                  <Text>{book.lastPosition ? 'Lanjutkan membaca' : 'Mulai membaca'}</Text>
+                </Button>
+                {!canRead ? (
+                  <Text className="text-muted-foreground text-center text-xs">
+                    Pembaca hanya mendukung file PDF dan EPUB.
+                  </Text>
+                ) : null}
+              </View>
+
               <View className="border-border bg-card rounded-xl border p-4">
                 <InfoRow label="Genre">
                   <View className="flex-1 flex-row items-center justify-between gap-2">
@@ -155,6 +183,20 @@ export default function BookDetailScreen() {
 
                 <Separator className="my-3" />
 
+                <InfoRow label="Halaman">
+                  <Text className="text-sm">{totalPagesLabel}</Text>
+                </InfoRow>
+
+                <Separator className="my-3" />
+
+                <InfoRow label="Progres">
+                  <Text className="text-sm">
+                    {book.lastPosition ? `${Math.round(book.progressPercent)}%` : '0%'}
+                  </Text>
+                </InfoRow>
+
+                <Separator className="my-3" />
+
                 <InfoRow label="Ditambahkan">
                   <Text className="text-sm">{formatDate(book.createdAt)}</Text>
                 </InfoRow>
@@ -180,12 +222,11 @@ export default function BookDetailScreen() {
                 </Text>
               </View>
 
-              <View className="border-border bg-card gap-2 rounded-xl border border-dashed p-5">
-                <Icon as={BookOpen} className="text-muted-foreground size-5" />
-                <Text className="text-base font-semibold">Pembaca belum tersedia</Text>
+              <View className="border-border bg-card gap-1.5 rounded-xl border p-4">
+                <Text className="text-sm font-semibold">Membaca & catatan</Text>
                 <Text className="text-muted-foreground text-sm leading-5">
-                  Tampilan baca PDF/EPUB, penyimpanan posisi terakhir, dan catatan akan
-                  diimplementasikan pada Tahap 2.
+                  Posisi bacaan tersimpan otomatis. Di dalam pembaca kamu bisa menambahkan catatan
+                  pada halaman atau posisi tertentu, lalu mengetuknya untuk kembali ke sana.
                 </Text>
               </View>
 

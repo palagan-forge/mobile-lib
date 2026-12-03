@@ -1,0 +1,122 @@
+import type { BookFormat, ReaderMessage, ReaderPalette } from '@/lib/reader/types';
+
+type VendorModule = typeof import('@/lib/reader/generated/vendor');
+
+let vendorModule: VendorModule | null = null;
+
+/**
+ * The vendor strings are ~2 MB. Requiring the module lazily keeps that weight
+ * out of app startup; Expo Router eagerly imports every route module, so a
+ * static import here would be parsed on launch even if no book is opened.
+ */
+function vendor(): VendorModule {
+  if (!vendorModule) {
+    vendorModule = require('@/lib/reader/generated/vendor') as VendorModule;
+  }
+
+  return vendorModule;
+}
+
+/** The reader document is loaded with no base URL on purpose (see buildReaderHtml). */
+export const READER_BASE_URL = '';
+
+function literal(value: unknown): string {
+  return JSON.stringify(value ?? null).replace(/</g, '\\u003c');
+}
+
+/** injectJavaScript needs a trailing `true;` or iOS warns about the return value. */
+function statement(code: string): string {
+  return `${code}; true;`;
+}
+
+export function jsBeginLoad(): string {
+  return statement('window.Reader.beginLoad()');
+}
+
+export function jsPushChunk(chunk: string): string {
+  return statement(`window.Reader.pushChunk(${literal(chunk)})`);
+}
+
+export function jsOpen(options: { format: BookFormat; startCfi?: string | null }): string {
+  return statement(`window.Reader.open(${literal(options)})`);
+}
+
+export function jsDisplay(target: string): string {
+  return statement(`window.Reader.display(${literal(target)})`);
+}
+
+export function jsNext(): string {
+  return statement('window.Reader.next()');
+}
+
+export function jsPrev(): string {
+  return statement('window.Reader.prev()');
+}
+
+/** Only the reader document and its own about:/data: frames may load. */
+export function isReaderUrl(url: string): boolean {
+  return url === 'about:blank' || url.startsWith('about:') || url.startsWith('data:');
+}
+
+export function parseMessage(data: string): ReaderMessage | null {
+  try {
+    const parsed = JSON.parse(data);
+
+    return parsed && typeof parsed.type === 'string' ? (parsed as ReaderMessage) : null;
+  } catch {
+    return null;
+  }
+}
+
+function runtimeSettings(palette: ReaderPalette) {
+  return {
+    fontSize: 18,
+    lineHeight: 1.6,
+    fontFamily: '',
+    justify: true,
+    margin: 20,
+    fg: palette.fg,
+    bg: palette.bg,
+    accent: palette.accent,
+    dark: palette.dark,
+    tone: palette.tone,
+    // Page turns are instant; the reader chrome reports progress instead.
+    flipMs: 0,
+  };
+}
+
+function inlineScript(source: string): string {
+  return `<script>${source.replace(/<\/script/gi, '<\\/script')}</script>`;
+}
+
+/**
+ * Self-contained reader document. Only the engine needed for this format is
+ * inlined so an EPUB open does not pay for pdf.js (and vice versa).
+ *
+ * The document is loaded with no base URL on purpose: on iOS a real base URL
+ * turns `source={{ html }}` into `loadHTMLString:baseURL:`, and WebKit refuses
+ * to load epub.js's section iframes in that document. All book assets are
+ * inlined as data URLs, so no origin is needed.
+ */
+export function buildReaderHtml(format: BookFormat, palette: ReaderPalette): string {
+  const {
+    EPUBJS_SOURCE,
+    JSZIP_SOURCE,
+    PDFJS_SOURCE,
+    PDFJS_WORKER_SOURCE,
+    READER_HTML,
+    READER_RUNTIME,
+  } = vendor();
+
+  const engine =
+    format === 'pdf'
+      ? [inlineScript(PDFJS_SOURCE), inlineScript(PDFJS_WORKER_SOURCE)]
+      : [inlineScript(JSZIP_SOURCE), inlineScript(EPUBJS_SOURCE)];
+
+  return [
+    READER_HTML,
+    ...engine,
+    inlineScript(READER_RUNTIME),
+    inlineScript(`window.Reader.applySettings(${literal(runtimeSettings(palette))});`),
+  ].join('\n');
+}

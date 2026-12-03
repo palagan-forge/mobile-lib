@@ -11,6 +11,8 @@ import {
   markBookOpened,
   updateBookGenre,
   updateBookTitle,
+  updateBookTotalPages,
+  updateReadingProgress,
 } from '@/lib/db/books';
 import { getErrorMessage } from '@/lib/library/errors';
 import { UNCATEGORIZED_GENRE } from '@/lib/library/format';
@@ -38,6 +40,11 @@ type LibraryContextValue = {
   changeGenre: (id: string, genre: string) => Promise<void>;
   removeBook: (id: string) => Promise<void>;
   markOpened: (id: string) => Promise<void>;
+  saveProgress: (
+    id: string,
+    progress: { position: string; percentage: number | null; totalPages: number | null }
+  ) => Promise<void>;
+  setTotalPages: (id: string, totalPages: number) => Promise<void>;
   dismissNotice: () => void;
 };
 
@@ -235,6 +242,44 @@ export function LibraryProvider({ children }: React.PropsWithChildren) {
     }
   }, []);
 
+  const saveProgress = React.useCallback(
+    async (
+      id: string,
+      progress: { position: string; percentage: number | null; totalPages: number | null }
+    ) => {
+      const lastOpenedAt = Date.now();
+      const progressPercent =
+        progress.percentage == null ? null : Math.max(0, Math.min(100, progress.percentage * 100));
+
+      await updateReadingProgress(id, {
+        lastPosition: progress.position,
+        progressPercent,
+        totalPages: progress.totalPages,
+        lastOpenedAt,
+      });
+
+      setBooks((current) =>
+        current.map((book) =>
+          book.id === id
+            ? {
+                ...book,
+                lastPosition: progress.position,
+                progressPercent: progressPercent ?? book.progressPercent,
+                totalPages: progress.totalPages ?? book.totalPages,
+                lastOpenedAt,
+              }
+            : book
+        )
+      );
+    },
+    []
+  );
+
+  const setTotalPages = React.useCallback(async (id: string, totalPages: number) => {
+    await updateBookTotalPages(id, totalPages);
+    setBooks((current) => current.map((book) => (book.id === id ? { ...book, totalPages } : book)));
+  }, []);
+
   const value = React.useMemo<LibraryContextValue>(
     () => ({
       books,
@@ -249,6 +294,8 @@ export function LibraryProvider({ children }: React.PropsWithChildren) {
       changeGenre,
       removeBook,
       markOpened,
+      saveProgress,
+      setTotalPages,
       dismissNotice,
     }),
     [
@@ -264,6 +311,8 @@ export function LibraryProvider({ children }: React.PropsWithChildren) {
       changeGenre,
       removeBook,
       markOpened,
+      saveProgress,
+      setTotalPages,
       dismissNotice,
     ]
   );
