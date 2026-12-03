@@ -1,0 +1,224 @@
+import { BookActionsDialog, type BookDialogStep } from '@/components/library/book-actions-dialog';
+import { ThemeToggle } from '@/components/theme-toggle';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Icon } from '@/components/ui/icon';
+import { Separator } from '@/components/ui/separator';
+import { Text } from '@/components/ui/text';
+import { fileTypeLabel, formatDate, formatFileSize } from '@/lib/library/format';
+import { useLibrary } from '@/lib/library/library-provider';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { ArrowLeft, BookOpen, BookX, FileText, Tag, Trash2 } from 'lucide-react-native';
+import * as React from 'react';
+import { ActivityIndicator, Pressable, ScrollView, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+export default function BookDetailScreen() {
+  const insets = useSafeAreaInsets();
+  const router = useRouter();
+  const params = useLocalSearchParams<{ id: string }>();
+  const { books, isLoading, markOpened, changeGenre, renameBook, removeBook } = useLibrary();
+
+  const book = React.useMemo(
+    () => books.find((item) => item.id === params.id) ?? null,
+    [books, params.id]
+  );
+
+  const [dialogOpen, setDialogOpen] = React.useState(false);
+  const [dialogStep, setDialogStep] = React.useState<BookDialogStep>('genre');
+
+  const bookId = book?.id;
+
+  React.useEffect(() => {
+    if (!bookId) {
+      return;
+    }
+
+    void markOpened(bookId);
+  }, [bookId, markOpened]);
+
+  function openDialog(step: BookDialogStep) {
+    setDialogStep(step);
+    setDialogOpen(true);
+  }
+
+  function goBack() {
+    if (router.canGoBack()) {
+      router.back();
+      return;
+    }
+
+    router.replace('/');
+  }
+
+  const readLabel = book?.lastPosition ? 'Lanjut membaca' : 'Belum dibaca';
+
+  return (
+    <View className="bg-background flex-1">
+      <View
+        className="border-border bg-background flex-row items-center gap-1 border-b px-2 pb-2"
+        style={{ paddingTop: insets.top + 4 }}>
+        <Button variant="ghost" size="icon" accessibilityLabel="Kembali" onPress={goBack}>
+          <Icon as={ArrowLeft} className="size-5" />
+        </Button>
+        <Text className="flex-1 text-base font-semibold" numberOfLines={1}>
+          Detail Buku
+        </Text>
+        <ThemeToggle />
+      </View>
+
+      {isLoading ? (
+        <View className="flex-1 items-center justify-center gap-3">
+          <ActivityIndicator color="#8b8b8b" />
+          <Text className="text-muted-foreground text-sm">Memuat buku...</Text>
+        </View>
+      ) : !book ? (
+        <View className="flex-1 items-center justify-center gap-4 px-8">
+          <View className="border-border bg-muted h-16 w-16 items-center justify-center rounded-full border">
+            <Icon as={BookX} className="text-muted-foreground size-7" />
+          </View>
+          <View className="items-center gap-1.5">
+            <Text className="text-lg font-semibold">Buku tidak ditemukan</Text>
+            <Text className="text-muted-foreground text-center text-sm leading-5">
+              Buku ini mungkin sudah dihapus dari perpustakaan.
+            </Text>
+          </View>
+          <Button onPress={() => router.replace('/')}>
+            <Text>Kembali ke library</Text>
+          </Button>
+        </View>
+      ) : (
+        <>
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={{ paddingBottom: insets.bottom + 32 }}>
+            <View className="gap-6 px-4 pt-6">
+              <View className="items-center gap-4">
+                <View className="border-border bg-muted h-40 w-28 items-center justify-center rounded-xl border shadow-sm shadow-black/5">
+                  <Icon as={FileText} className="text-muted-foreground size-10" />
+                  <Text className="text-muted-foreground mt-2 text-xs font-semibold tracking-widest">
+                    {fileTypeLabel(book.fileType, book.fileName)}
+                  </Text>
+                </View>
+
+                <View className="items-center gap-2">
+                  <Text className="text-center text-xl leading-7 font-semibold" numberOfLines={3}>
+                    {book.title}
+                  </Text>
+                  <View className="flex-row flex-wrap items-center justify-center gap-2">
+                    <Badge variant="secondary">
+                      <Text className="text-xs">{book.genre}</Text>
+                    </Badge>
+                    <Badge variant="outline">
+                      <Text className="text-xs">{fileTypeLabel(book.fileType, book.fileName)}</Text>
+                    </Badge>
+                    <Badge variant="outline">
+                      <Text className="text-xs">{readLabel}</Text>
+                    </Badge>
+                  </View>
+                </View>
+              </View>
+
+              <View className="border-border bg-card rounded-xl border p-4">
+                <InfoRow label="Genre">
+                  <View className="flex-1 flex-row items-center justify-between gap-2">
+                    <Text className="text-sm font-medium">{book.genre}</Text>
+                    <Pressable
+                      className="border-border active:bg-accent flex-row items-center gap-1 rounded-full border px-2 py-1"
+                      onPress={() => openDialog('genre')}
+                      accessibilityRole="button"
+                      accessibilityLabel="Ubah genre">
+                      <Icon as={Tag} className="text-muted-foreground size-3" />
+                      <Text className="text-muted-foreground text-xs">Ubah</Text>
+                    </Pressable>
+                  </View>
+                </InfoRow>
+
+                <Separator className="my-3" />
+
+                <InfoRow label="Tipe file">
+                  <Text className="text-sm">{fileTypeLabel(book.fileType, book.fileName)}</Text>
+                </InfoRow>
+
+                <Separator className="my-3" />
+
+                <InfoRow label="Ukuran">
+                  <Text className="text-sm">{formatFileSize(book.fileSize)}</Text>
+                </InfoRow>
+
+                <Separator className="my-3" />
+
+                <InfoRow label="Status">
+                  <Text className="text-sm">{readLabel}</Text>
+                </InfoRow>
+
+                <Separator className="my-3" />
+
+                <InfoRow label="Ditambahkan">
+                  <Text className="text-sm">{formatDate(book.createdAt)}</Text>
+                </InfoRow>
+
+                <Separator className="my-3" />
+
+                <InfoRow label="Terakhir dibuka">
+                  <Text className="text-sm">{formatDate(book.lastOpenedAt)}</Text>
+                </InfoRow>
+              </View>
+
+              <View className="border-border bg-card gap-2 rounded-xl border p-4">
+                <Text className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+                  Penyimpanan internal
+                </Text>
+                <Text className="text-muted-foreground text-xs">Nama file</Text>
+                <Text className="text-sm" numberOfLines={2}>
+                  {book.fileName}
+                </Text>
+                <Text className="text-muted-foreground mt-1 text-xs">Lokasi file</Text>
+                <Text selectable className="font-mono text-xs leading-5">
+                  {book.fileUri}
+                </Text>
+              </View>
+
+              <View className="border-border bg-card gap-2 rounded-xl border border-dashed p-5">
+                <Icon as={BookOpen} className="text-muted-foreground size-5" />
+                <Text className="text-base font-semibold">Pembaca belum tersedia</Text>
+                <Text className="text-muted-foreground text-sm leading-5">
+                  Tampilan baca PDF/EPUB, penyimpanan posisi terakhir, dan catatan akan
+                  diimplementasikan pada Tahap 2.
+                </Text>
+              </View>
+
+              <Button variant="ghost" className="self-start" onPress={() => openDialog('delete')}>
+                <Icon as={Trash2} className="text-destructive size-4" />
+                <Text className="text-destructive">Hapus buku</Text>
+              </Button>
+            </View>
+          </ScrollView>
+
+          <BookActionsDialog
+            book={book}
+            open={dialogOpen}
+            initialStep={dialogStep}
+            onOpenChange={setDialogOpen}
+            onSaveGenre={changeGenre}
+            onSaveTitle={renameBook}
+            onDelete={async (id) => {
+              await removeBook(id);
+              goBack();
+            }}
+          />
+        </>
+      )}
+    </View>
+  );
+}
+
+function InfoRow({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <View className="flex-row items-center gap-3">
+      <Text className="text-muted-foreground w-28 text-xs">{label}</Text>
+      {children}
+    </View>
+  );
+}

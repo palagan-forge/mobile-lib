@@ -1,0 +1,113 @@
+import { getDatabase } from '@/lib/db/client';
+import { BOOK_FILE_TYPES, type Book, type BookFileType, type BookRow } from '@/lib/library/types';
+
+function toFileType(value: string): BookFileType {
+  return (BOOK_FILE_TYPES as readonly string[]).includes(value) ? (value as BookFileType) : 'other';
+}
+
+function toBook(row: BookRow): Book {
+  return {
+    id: row.id,
+    title: row.title,
+    fileName: row.file_name,
+    fileUri: row.file_uri,
+    fileType: toFileType(row.file_type),
+    fileSize: row.file_size,
+    genre: row.genre,
+    lastPosition: row.last_position,
+    createdAt: row.created_at,
+    lastOpenedAt: row.last_opened_at,
+  };
+}
+
+export async function listBooks(): Promise<Book[]> {
+  const database = await getDatabase();
+  const rows = await database.getAllAsync<BookRow>('SELECT * FROM books ORDER BY created_at DESC;');
+
+  return rows.map(toBook);
+}
+
+export async function getBookById(id: string): Promise<Book | null> {
+  const database = await getDatabase();
+  const row = await database.getFirstAsync<BookRow>('SELECT * FROM books WHERE id = ?;', id);
+
+  return row ? toBook(row) : null;
+}
+
+export async function listGenres(): Promise<string[]> {
+  const database = await getDatabase();
+  const rows = await database.getAllAsync<{ genre: string }>(
+    `SELECT DISTINCT genre FROM books
+     WHERE genre IS NOT NULL AND TRIM(genre) <> ''
+     ORDER BY genre COLLATE NOCASE ASC;`
+  );
+
+  return rows.map((row) => row.genre);
+}
+
+export async function insertBook(book: Book): Promise<void> {
+  const database = await getDatabase();
+
+  await database.runAsync(
+    `INSERT INTO books (
+       id, title, file_name, file_uri, file_type, file_size,
+       genre, last_position, created_at, last_opened_at
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+    book.id,
+    book.title,
+    book.fileName,
+    book.fileUri,
+    book.fileType,
+    book.fileSize,
+    book.genre,
+    book.lastPosition,
+    book.createdAt,
+    book.lastOpenedAt
+  );
+}
+
+export async function updateBookTitle(id: string, title: string): Promise<void> {
+  const database = await getDatabase();
+  const result = await database.runAsync('UPDATE books SET title = ? WHERE id = ?;', title, id);
+
+  if (result.changes === 0) {
+    throw new Error('Buku tidak ditemukan.');
+  }
+}
+
+export async function updateBookGenre(id: string, genre: string): Promise<void> {
+  const database = await getDatabase();
+  const result = await database.runAsync('UPDATE books SET genre = ? WHERE id = ?;', genre, id);
+
+  if (result.changes === 0) {
+    throw new Error('Buku tidak ditemukan.');
+  }
+}
+
+export async function updateLastPosition(id: string, lastPosition: string | null): Promise<void> {
+  const database = await getDatabase();
+  const result = await database.runAsync(
+    'UPDATE books SET last_position = ?, last_opened_at = ? WHERE id = ?;',
+    lastPosition,
+    Date.now(),
+    id
+  );
+
+  if (result.changes === 0) {
+    throw new Error('Buku tidak ditemukan.');
+  }
+}
+
+export async function markBookOpened(id: string, openedAt: number): Promise<void> {
+  const database = await getDatabase();
+  await database.runAsync('UPDATE books SET last_opened_at = ? WHERE id = ?;', openedAt, id);
+}
+
+export async function deleteBookRecord(id: string): Promise<void> {
+  const database = await getDatabase();
+  const result = await database.runAsync('DELETE FROM books WHERE id = ?;', id);
+
+  if (result.changes === 0) {
+    throw new Error('Buku tidak ditemukan.');
+  }
+}

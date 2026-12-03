@@ -1,0 +1,83 @@
+import * as SQLite from 'expo-sqlite';
+import { Platform } from 'react-native';
+
+const DATABASE_NAME = 'library.db';
+
+/**
+ * Each entry is a single migration. The database `user_version` tracks how many
+ * entries have been applied, so new migrations must only ever be appended.
+ */
+const MIGRATIONS: readonly string[] = [
+  `
+  CREATE TABLE IF NOT EXISTS books (
+    id TEXT PRIMARY KEY NOT NULL,
+    title TEXT NOT NULL,
+    file_name TEXT NOT NULL,
+    file_uri TEXT NOT NULL,
+    file_type TEXT NOT NULL,
+    file_size INTEGER NOT NULL DEFAULT 0,
+    genre TEXT NOT NULL DEFAULT 'Uncategorized',
+    last_position TEXT DEFAULT NULL,
+    created_at INTEGER NOT NULL,
+    last_opened_at INTEGER NOT NULL
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_books_created_at ON books (created_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_books_genre ON books (genre);
+
+  CREATE TABLE IF NOT EXISTS notes (
+    id TEXT PRIMARY KEY NOT NULL,
+    book_id TEXT NOT NULL,
+    page_or_position TEXT NOT NULL,
+    content TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    FOREIGN KEY (book_id) REFERENCES books (id) ON DELETE CASCADE
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_notes_book_id ON notes (book_id);
+  `,
+];
+
+let databasePromise: Promise<SQLite.SQLiteDatabase> | null = null;
+
+export function getDatabase(): Promise<SQLite.SQLiteDatabase> {
+  if (!databasePromise) {
+    databasePromise = openAndMigrate().catch((error: unknown) => {
+      // Allow a later attempt (e.g. after the user frees up disk space).
+      databasePromise = null;
+      throw error;
+    });
+  }
+
+  return databasePromise;
+}
+
+async function openAndMigrate(): Promise<SQLite.SQLiteDatabase> {
+  const database = await SQLite.openDatabaseAsync(DATABASE_NAME);
+
+  if (Platform.OS !== 'web') {
+    await database.execAsync('PRAGMA journal_mode = WAL;');
+  }
+
+  await database.execAsync('PRAGMA foreign_keys = ON;');
+  await migrate(database);
+
+  return database;
+}
+
+async function migrate(database: SQLite.SQLiteDatabase): Promise<void> {
+  const row = await database.getFirstAsync<{ user_version: number }>('PRAGMA user_version;');
+  let version = row?.user_version ?? 0;
+
+  while (version < MIGRATIONS.length) {
+    const nextVersion = version + 1;
+    const migration = MIGRATIONS[version];
+
+    await database.withTransactionAsync(async () => {
+      await database.execAsync(migration);
+      await database.execAsync(`PRAGMA user_version = ${nextVersion};`);
+    });
+
+    version = nextVersion;
+  }
+}
