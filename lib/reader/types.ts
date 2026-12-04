@@ -38,6 +38,12 @@ export type ReaderSearchResult = {
   excerpt: string;
   /** Chapter label from the outline; empty when the book has none. */
   chapter: string;
+  /**
+   * Set when the hit was found in a cached translation instead of the book's
+   * own text: the block's cache address. `cfi` is then only a placeholder.
+   */
+  href?: string;
+  blockIndex?: number;
 };
 
 /** A passage the reader selected in the book (EPUB), offered to be kept as a note. */

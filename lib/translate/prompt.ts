@@ -37,7 +37,9 @@ function languageLine(targetLang: string, sourceLang: string | null): string {
   const target = findTargetLanguage(targetLang).promptName;
   const source = describeSourceLanguage(sourceLang);
 
-  return source ? `Target language: ${target}. The book is written in ${source}.` : `Target language: ${target}.`;
+  return source
+    ? `Target language: ${target}. The book is written in ${source}.`
+    : `Target language: ${target}.`;
 }
 
 export function buildBatchMessages(input: TranslateBatchInput): ChatMessage[] {
@@ -77,7 +79,10 @@ export function buildBatchMessages(input: TranslateBatchInput): ChatMessage[] {
 
 /** Pulls the first JSON object out of a reply, tolerating code fences and chatter. */
 export function extractJson(text: string): unknown {
-  const trimmed = text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+  const trimmed = text
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/, '');
 
   try {
     return JSON.parse(trimmed);
@@ -181,18 +186,34 @@ export function parseBatchResponse(content: string, source: EncodedBlock[]): Par
 export function buildTextMessages(
   text: string,
   targetLang: string,
-  sourceLang: string | null
+  sourceLang: string | null,
+  options: {
+    /** Names the book has already settled on; keeps a character consistent. */
+    terms?: readonly { source: string; target: string }[];
+    /** Where the passage comes from, e.g. `"Dune", chapter "Muad'Dib"`. */
+    context?: string | null;
+  } = {}
 ): ChatMessage[] {
+  const system = [
+    'You are a professional translator inside an e-reader app.',
+    "Translate the user's text into the requested language, naturally and faithfully.",
+    'Preserve line breaks. Output only the translation — no notes, no quotes, no markdown.',
+    languageLine(targetLang, sourceLang),
+  ];
+
+  if (options.context) {
+    system.push(`The passage is from ${options.context}, so match that context and tone.`);
+  }
+
+  if (options.terms && options.terms.length > 0) {
+    system.push(
+      'Keep these names and terms exactly as listed (source → translation):',
+      options.terms.map((term) => `${term.source} → ${term.target}`).join(', ') + '.'
+    );
+  }
+
   return [
-    {
-      role: 'system',
-      content: [
-        'You are a professional translator inside an e-reader app.',
-        'Translate the user\'s text into the requested language, naturally and faithfully.',
-        'Preserve line breaks. Output only the translation — no notes, no quotes, no markdown.',
-        languageLine(targetLang, sourceLang),
-      ].join('\n'),
-    },
+    { role: 'system', content: system.join('\n') },
     { role: 'user', content: text },
   ];
 }
@@ -201,7 +222,7 @@ export function buildProbeMessages(): ChatMessage[] {
   return [
     {
       role: 'system',
-      content: 'Translate the user\'s text into Indonesian. Output only the translation.',
+      content: "Translate the user's text into Indonesian. Output only the translation.",
     },
     { role: 'user', content: 'Good morning.' },
   ];

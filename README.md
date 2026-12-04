@@ -98,6 +98,9 @@ The reader header has two more buttons once the first page is rendered:
   item) and lists up to 200 hits with their page or chapter. Picking a hit jumps
   there, and every match is marked on the page it lives on; a bar above the page
   walks through the hits in order (wrapping at both ends) until it is closed.
+  After a translation, the same query is also run against the cached rows: those
+  hits are listed as their own group, and picking one jumps to the section and
+  outlines the paragraph it landed on (a PDF hit lands on its page).
 - **Daftar isi** shows the book's outline, nested by level and with page numbers
   for PDF. Tapping an entry jumps to it, the chapter on screen is highlighted,
   and the list opens scrolled to that chapter. A book without an outline says so
@@ -179,6 +182,9 @@ API, so the domain needs nothing but a base URL, a model and a key.
   read and edited under **Glosarium** in the reader's action sheet. It is kept
   per book and language; an edit changes what gets translated next, not what is
   already stored.
+- Translating a selected passage sends the same glossary plus the book title and
+  chapter it came from, so a name in the selection reads like the page
+  translation beside it. The result is shown once and not cached.
 - Before a run the panel says what is left — paragraphs, characters and the
   number of requests — and names the model behind the cached rows, so switching
   the model (and paying for a re-translation) is a visible choice.

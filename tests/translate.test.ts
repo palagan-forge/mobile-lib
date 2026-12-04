@@ -9,7 +9,7 @@ import type { Translation } from '@/lib/library/types';
 import { planBatches, type BlockRef } from '@/lib/translate/batch';
 import { runTranslationJob } from '@/lib/translate/engine';
 import { hashText, inventoryTags, isValidTranslation, plainText } from '@/lib/translate/markup';
-import { buildBatchMessages, parseBatchResponse } from '@/lib/translate/prompt';
+import { buildBatchMessages, buildTextMessages, parseBatchResponse } from '@/lib/translate/prompt';
 
 function block(href: string, index: number, text: string): BlockRef {
   return { href, index, text, hash: hashText(text) };
@@ -518,5 +518,26 @@ describe('runTranslationJob', () => {
     expect(result.status).toBe('cancelled');
     expect(result.translated).toBe(1);
     expect(calls).toHaveLength(1);
+  });
+});
+
+describe('buildTextMessages', () => {
+  test('carries the glossary and where the passage comes from', () => {
+    const messages = buildTextMessages('Halo', 'id', null, {
+      terms: [{ source: 'Aria', target: 'Arya' }],
+      context: '"Dune", chapter "Muad\'Dib"',
+    });
+
+    expect(messages[0].role).toBe('system');
+    expect(messages[0].content).toContain('Aria → Arya');
+    expect(messages[0].content).toContain('chapter "Muad\'Dib"');
+    expect(messages[1]).toEqual({ role: 'user', content: 'Halo' });
+  });
+
+  test('a plain passage sends only the language line', () => {
+    const system = buildTextMessages('Halo', 'id', null)[0].content;
+
+    expect(system).not.toContain('→');
+    expect(system).not.toContain('passage is from');
   });
 });

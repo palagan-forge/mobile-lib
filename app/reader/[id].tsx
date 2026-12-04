@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import { deleteNote, insertNote, listNotesForBook } from '@/lib/db/notes';
+import { searchTranslationRows } from '@/lib/db/translations';
 import { getErrorMessage } from '@/lib/library/errors';
 import { createId } from '@/lib/library/id';
 import { useLibrary } from '@/lib/library/library-provider';
@@ -21,6 +22,7 @@ import {
   jsApplySettings,
   jsClearSelection,
   jsDisplay,
+  jsGoToBlock,
   jsNext,
   jsPrev,
   jsSearch,
@@ -41,6 +43,7 @@ import type {
   ReaderSelection,
   ReaderTocEntry,
 } from '@/lib/reader/types';
+import { plainText } from '@/lib/translate/markup';
 import { useBookTranslation } from '@/lib/translate/use-book-translation';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
@@ -68,6 +71,8 @@ const SAVE_DEBOUNCE_MS = 800;
 type ActiveSearch = {
   query: string;
   results: ReaderSearchResult[];
+  /** Hits found in the cached translation; these have no CFI to walk through. */
+  translationResults: ReaderSearchResult[];
   isSearching: boolean;
   index: number;
 };
@@ -86,6 +91,20 @@ function formatOf(book: Book | null): BookFormat | null {
   }
 
   return book.fileType === 'pdf' || book.fileType === 'epub' ? book.fileType : null;
+}
+
+/** A window of `text` around the first match of `query`, for a result row. */
+function excerptAround(text: string, query: string): string {
+  const at = text.toLowerCase().indexOf(query.toLowerCase());
+
+  if (at < 0) {
+    return text.slice(0, 140).trim();
+  }
+
+  return text
+    .slice(Math.max(0, at - 50), at + query.length + 70)
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 function describeLocation(location: ReaderLocation | null): string | null {
@@ -456,12 +475,15 @@ export default function ReaderScreen() {
             break;
           }
 
-          setSearch({
+          setSearch((current) => ({
             query: message.query,
             results: message.results,
+            // The cache search may already have answered for this query.
+            translationResults:
+              current && current.query === message.query ? current.translationResults : [],
             isSearching: false,
             index: -1,
-          });
+          }));
           // Mark every hit so matches stay visible while paging past them.
           webviewRef.current?.injectJavaScript(
             jsSetHighlights(
@@ -502,7 +524,7 @@ export default function ReaderScreen() {
     setSelectionTranslation({ text: passage.text, result: null, error: null, isTranslating: true });
 
     void translation
-      .translateSelection(passage.text)
+      .translateSelection(passage.text, location?.chapter ?? null)
       .then((result) => {
         setSelectionTranslation({ text: passage.text, result, error: null, isTranslating: false });
       })
@@ -571,10 +593,51 @@ export default function ReaderScreen() {
     }
   }
 
+  /**
+   * Searches the book's own text (the runtime walks every section) and, in
+   * parallel, the cached translations — after translating, what the reader
+   * sees is the translation, so a word from the page must be findable.
+   */
   function runSearch(query: string) {
     searchRequestRef.current = query;
-    setSearch({ query, results: [], isSearching: true, index: -1 });
+    setSearch({ query, results: [], translationResults: [], isSearching: true, index: -1 });
     webviewRef.current?.injectJavaScript(jsSearch(query));
+
+    if (!bookId) {
+      return;
+    }
+
+    void searchTranslationRows(bookId, translation.targetLang, query)
+      .then((rows) => {
+        if (searchRequestRef.current !== query) {
+          return;
+        }
+
+        const translationResults: ReaderSearchResult[] = rows.map((row) => ({
+          cfi: `block:${row.href}#${row.blockIndex}`,
+          excerpt: excerptAround(plainText(row.translatedText), query),
+          chapter: chapterLabelFor(row.href),
+          href: row.href,
+          blockIndex: row.blockIndex,
+        }));
+
+        setSearch((current) =>
+          current && current.query === query ? { ...current, translationResults } : current
+        );
+      })
+      .catch((error: unknown) => console.warn('Gagal mencari di terjemahan.', error));
+  }
+
+  /** The outline label of a section, or something readable for a bare href. */
+  function chapterLabelFor(href: string): string {
+    const base = href.split('#')[0];
+    const entry = toc.find((item) => item.href.split('#')[0] === base);
+
+    if (entry) {
+      return entry.label;
+    }
+
+    return href.startsWith('page:') ? `Halaman ${href.slice(5)}` : href;
   }
 
   function goToSearchResult(index: number) {
@@ -613,6 +676,17 @@ export default function ReaderScreen() {
     setIsSearchOpen(false);
     setSearch((current) => (current ? { ...current, index } : current));
     webviewRef.current?.injectJavaScript(jsDisplay(result.cfi));
+  }
+
+  /** A hit found in the translation: jump to its block instead of a CFI. */
+  function handlePickTranslationResult(result: ReaderSearchResult) {
+    setIsSearchOpen(false);
+
+    if (result.href == null || result.blockIndex == null) {
+      return;
+    }
+
+    webviewRef.current?.injectJavaScript(jsGoToBlock(result.href, result.blockIndex));
   }
 
   function handlePickTocEntry(entry: ReaderTocEntry) {
@@ -924,8 +998,10 @@ export default function ReaderScreen() {
             committedQuery={search?.query ?? null}
             isSearching={search?.isSearching ?? false}
             results={search?.results ?? []}
+            translationResults={search?.translationResults ?? []}
             onSearch={runSearch}
             onPick={handlePickSearchResult}
+            onPickTranslation={handlePickTranslationResult}
           />
           <TranslateDialog
             open={translation.isPanelOpen}

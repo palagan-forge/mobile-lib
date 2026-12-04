@@ -141,7 +141,7 @@ export type UseBookTranslationResult = BookTranslation & {
   /** A runtime error may be the answer a pending request was waiting for. */
   handleReaderError: (message: string) => void;
   /** Translates a selected passage on the spot (not cached). */
-  translateSelection: (text: string) => Promise<string>;
+  translateSelection: (text: string, chapter?: string | null) => Promise<string>;
 };
 
 function toRow(row: Translation): ReaderTranslationRow {
@@ -1069,15 +1069,36 @@ export function useBookTranslation({
     [loadRows, pushRows, setRowsByHref]
   );
 
-  const translateSelection = React.useCallback(async (text: string): Promise<string> => {
-    const active = await loadActiveProvider();
+  /**
+   * Translates a selected passage on the spot (not cached). The book's
+   * glossary and the chapter go with it, so a name reads the same way it does
+   * in the page translation beside it.
+   */
+  const translateSelection = React.useCallback(
+    async (text: string, chapter?: string | null): Promise<string> => {
+      const active = await loadActiveProvider();
 
-    if (!active.ok) {
-      throw new Error(active.reason);
-    }
+      if (!active.ok) {
+        throw new Error(active.reason);
+      }
 
-    return active.provider.translateText(text, langRef.current, null);
-  }, []);
+      const lang = langRef.current;
+      const bookId = bookIdRef.current;
+      const terms = bookId ? await listTerms(bookId, lang) : [];
+      const context = [
+        book?.title ? `"${book.title}"` : null,
+        chapter ? `chapter "${chapter}"` : null,
+      ]
+        .filter(Boolean)
+        .join(', ');
+
+      return active.provider.translateText(text, lang, null, {
+        terms,
+        context: context || null,
+      });
+    },
+    [book?.title]
+  );
 
   // Opening the panel refreshes what is on screen so coverage is never stale.
   React.useEffect(() => {

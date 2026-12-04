@@ -76,6 +76,14 @@ export function jsSearch(query: string): string {
 }
 
 /**
+ * Jumps to one block by its cache address (EPUB outlines the paragraph, a PDF
+ * lands on its page). Used for hits found in the cached translation.
+ */
+export function jsGoToBlock(href: string, index: number): string {
+  return statement(`window.Reader.goToBlock(${literal(href)}, ${Math.max(0, Math.round(index))})`);
+}
+
+/**
  * Marks every match of `query` on whatever page is shown. EPUB needs the
  * result CFIs to annotate; PDF only uses the query and boxes the words itself.
  * An empty query clears the marks.

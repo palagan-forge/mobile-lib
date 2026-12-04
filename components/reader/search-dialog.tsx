@@ -5,6 +5,7 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
+  useDialogMaxHeight,
 } from '@/components/ui/dialog';
 import { Icon } from '@/components/ui/icon';
 import { Input } from '@/components/ui/input';
@@ -27,8 +28,11 @@ type SearchDialogProps = {
   committedQuery: string | null;
   isSearching: boolean;
   results: ReaderSearchResult[];
+  /** Hits found in the cached translation, shown as their own group. */
+  translationResults: ReaderSearchResult[];
   onSearch: (query: string) => void;
   onPick: (result: ReaderSearchResult, index: number) => void;
+  onPickTranslation: (result: ReaderSearchResult) => void;
 };
 
 export function SearchDialog({
@@ -37,9 +41,12 @@ export function SearchDialog({
   committedQuery,
   isSearching,
   results,
+  translationResults,
   onSearch,
   onPick,
+  onPickTranslation,
 }: SearchDialogProps) {
+  const maxHeight = useDialogMaxHeight();
   const [draft, setDraft] = React.useState('');
   const committedQueryRef = React.useRef(committedQuery);
   committedQueryRef.current = committedQuery;
@@ -82,7 +89,7 @@ export function SearchDialog({
           <DialogHeader>
             <DialogTitle className="pr-6">Cari di buku</DialogTitle>
             <DialogDescription>
-              Seluruh buku dicari; hasilnya ditandai di halamannya.
+              Seluruh buku dicari — teks asli dan terjemahan yang sudah tersimpan.
             </DialogDescription>
           </DialogHeader>
 
@@ -114,10 +121,11 @@ export function SearchDialog({
         </View>
 
         <ScrollView
-          style={{ flexShrink: 1 }}
+          style={{ flexShrink: 1, maxHeight }}
           contentContainerStyle={{ gap: 8, paddingHorizontal: 24, paddingBottom: 24 }}
           keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}>
+          keyboardDismissMode="on-drag"
+          showsVerticalScrollIndicator>
           {isSearching ? (
             <View className="flex-row items-center justify-center gap-2 py-6">
               <ActivityIndicator />
@@ -125,13 +133,15 @@ export function SearchDialog({
                 Mencari &quot;{committedQuery}&quot;...
               </Text>
             </View>
-          ) : results.length > 0 ? (
+          ) : results.length > 0 || translationResults.length > 0 ? (
             <>
-              <Text className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
-                {results.length >= SEARCH_RESULT_CAP
-                  ? `${results.length} hasil pertama`
-                  : `${results.length} hasil`}
-              </Text>
+              {results.length > 0 ? (
+                <Text className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+                  {results.length >= SEARCH_RESULT_CAP
+                    ? `${results.length} hasil pertama di teks asli`
+                    : `${results.length} hasil di teks asli`}
+                </Text>
+              ) : null}
               {results.map((result, index) => (
                 <Pressable
                   key={`${result.cfi}-${index}`}
@@ -142,6 +152,30 @@ export function SearchDialog({
                   <Text className="text-primary text-xs font-medium" numberOfLines={1}>
                     {describeSearchResult(result)}
                   </Text>
+                  <Text className="text-sm leading-5" numberOfLines={3}>
+                    {result.excerpt}
+                  </Text>
+                </Pressable>
+              ))}
+
+              {translationResults.length > 0 ? (
+                <Text className="text-muted-foreground pt-2 text-xs font-medium tracking-wide uppercase">
+                  Di terjemahan · {translationResults.length}
+                </Text>
+              ) : null}
+              {translationResults.map((result, index) => (
+                <Pressable
+                  key={`tr-${result.href}-${result.blockIndex}-${index}`}
+                  onPress={() => onPickTranslation(result)}
+                  className="border-border bg-card active:bg-accent gap-1 rounded-lg border p-3"
+                  accessibilityRole="button"
+                  accessibilityLabel={`Buka terjemahan di ${result.chapter}: ${result.excerpt}`}>
+                  <View className="flex-row items-center gap-2">
+                    <Text className="text-primary flex-1 text-xs font-medium" numberOfLines={1}>
+                      {result.chapter}
+                    </Text>
+                    <Text className="text-muted-foreground text-xs">Terjemahan</Text>
+                  </View>
                   <Text className="text-sm leading-5" numberOfLines={3}>
                     {result.excerpt}
                   </Text>

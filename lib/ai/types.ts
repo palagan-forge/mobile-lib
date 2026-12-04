@@ -54,6 +54,15 @@ export type ChatMessage = {
   content: string;
 };
 
+/** Options a provider needs to translate one passage consistently. */
+export type TranslateTextOptions = {
+  signal?: AbortSignal;
+  /** The book's glossary, so a name matches how the page was translated. */
+  terms?: readonly { source: string; target: string }[];
+  /** Where the passage comes from, e.g. `"Dune", chapter "Muad'Dib"`. */
+  context?: string | null;
+};
+
 export interface AiProvider {
   readonly id: ProviderId;
   readonly label: string;
@@ -67,7 +76,7 @@ export interface AiProvider {
     text: string,
     targetLang: string,
     sourceLang: string | null,
-    options?: { signal?: AbortSignal }
+    options?: TranslateTextOptions
   ): Promise<string>;
   /** Checks credentials and model with a tiny request. */
   probe(options?: { signal?: AbortSignal }): Promise<ProbeResult>;

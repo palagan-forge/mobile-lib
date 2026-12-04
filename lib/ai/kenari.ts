@@ -61,10 +61,18 @@ export function createKenariProvider(config: KenariConfig, apiKey: string): AiPr
     },
 
     async translateText(text, targetLang, sourceLang, options) {
-      const reply = await chat(config, apiKey, buildTextMessages(text, targetLang, sourceLang), {
-        json: false,
-        signal: options?.signal,
-      });
+      const reply = await chat(
+        config,
+        apiKey,
+        buildTextMessages(text, targetLang, sourceLang, {
+          terms: options?.terms,
+          context: options?.context,
+        }),
+        {
+          json: false,
+          signal: options?.signal,
+        }
+      );
 
       return reply.content.trim();
     },

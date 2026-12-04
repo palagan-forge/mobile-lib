@@ -5,6 +5,7 @@ import * as DialogPrimitive from '@rn-primitives/dialog';
 import { X } from 'lucide-react-native';
 import * as React from 'react';
 import {
+  Keyboard,
   Platform,
   Text,
   View,
@@ -20,6 +21,51 @@ const Dialog = DialogPrimitive.Root;
 
 /** Matches the overlay's `p-4`, which the content's height budget must leave out. */
 const OVERLAY_PADDING = 16;
+
+/**
+ * Height of the on-screen keyboard. `useWindowDimensions` keeps reporting the
+ * whole window while it is open, so anything sized from it would let a dialog's
+ * lower half sit behind the keyboard — where a drag never reaches the scroll
+ * view, which reads as "the list sometimes will not scroll".
+ */
+function useKeyboardHeight(): number {
+  const [height, setHeight] = React.useState(0);
+
+  React.useEffect(() => {
+    const show = Keyboard.addListener('keyboardDidShow', (event) =>
+      setHeight(event.endCoordinates.height)
+    );
+    const hide = Keyboard.addListener('keyboardDidHide', () => setHeight(0));
+
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
+
+  // `keyboardDidHide` is not guaranteed to arrive (a dialog closing with the
+  // keyboard up, an Android back press mid-animation). Trusting a stale height
+  // would shrink every later dialog by a keyboard that is no longer there.
+  const visible = typeof Keyboard.isVisible === 'function' ? Keyboard.isVisible() : height > 0;
+
+  return visible ? height : 0;
+}
+
+/**
+ * The height a dialog may occupy. A dialog that grows past it is clipped by the
+ * overlay, so any scrollable child needs this same number as its own bound —
+ * without it a ScrollView is measured at content height and never scrolls.
+ */
+export function useDialogMaxHeight(): number {
+  const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
+  const keyboardHeight = useKeyboardHeight();
+
+  return Math.max(
+    160,
+    windowHeight - insets.top - insets.bottom - OVERLAY_PADDING * 2 - keyboardHeight
+  );
+}
 
 const DialogTrigger = DialogPrimitive.Trigger;
 
@@ -84,7 +130,7 @@ function DialogContent({
   portalHost?: string;
 }) {
   const insets = useSafeAreaInsets();
-  const { height: windowHeight } = useWindowDimensions();
+  const maxHeight = useDialogMaxHeight();
 
   return (
     <DialogPortal hostName={portalHost}>
@@ -104,7 +150,7 @@ function DialogContent({
           style={{
             marginTop: insets.top,
             marginBottom: insets.bottom,
-            maxHeight: windowHeight - insets.top - insets.bottom - OVERLAY_PADDING * 2,
+            maxHeight,
             ...style,
           }}
           {...props}>

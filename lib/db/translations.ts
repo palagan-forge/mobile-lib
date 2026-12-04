@@ -51,6 +51,38 @@ export async function listTranslationsForBook(
   return rows.map(toTranslation);
 }
 
+/**
+ * Cached translations whose text matches `query` — searching what the reader
+ * actually sees. `%`, `_` and `\` in the query are matched literally.
+ */
+export async function searchTranslationRows(
+  bookId: string,
+  targetLang: string,
+  query: string,
+  limit = 100
+): Promise<Translation[]> {
+  const trimmed = query.trim();
+
+  if (trimmed.length < 2) {
+    return [];
+  }
+
+  const database = await getDatabase();
+  const escaped = trimmed.replace(/[\\%_]/g, (char) => `\\${char}`);
+  const rows = await database.getAllAsync<TranslationRow>(
+    `SELECT * FROM translations
+     WHERE book_id = ? AND target_lang = ? AND translated_text LIKE ? ESCAPE '\\'
+     ORDER BY href ASC, block_index ASC
+     LIMIT ?;`,
+    bookId,
+    targetLang,
+    `%${escaped}%`,
+    limit
+  );
+
+  return rows.map(toTranslation);
+}
+
 /** The model that produced the most recent cached row, so the panel can name it. */
 export async function latestTranslationModel(
   bookId: string,

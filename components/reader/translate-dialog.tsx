@@ -6,6 +6,7 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
+  useDialogMaxHeight,
 } from '@/components/ui/dialog';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
@@ -79,6 +80,7 @@ export function TranslateDialog({
   onPageSpanChange,
 }: TranslateDialogProps) {
   const router = useRouter();
+  const maxHeight = useDialogMaxHeight();
   const { progress, blocks, rowsByHref, notice, isTranslating, translatedCount, preparing } =
     translation;
   const { estimate, activeModel, cachedModel, failedBlocks } = translation;
@@ -364,7 +366,7 @@ export function TranslateDialog({
 
         {isPdf ? (
           <ScrollView
-            style={{ flexShrink: 1 }}
+            style={{ flexShrink: 1, maxHeight }}
             contentContainerStyle={{ gap: 10, paddingHorizontal: 24, paddingBottom: 24 }}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}>
