@@ -144,7 +144,8 @@ API, so the domain needs nothing but a base URL, a model and a key.
   markup flattened into numbered tags (`He <1>said</1> hi.`) — and the model must
   return the same tags, balanced and complete. A block that comes back with
   broken tags or not at all is asked for again on its own, then counted as
-  failed rather than stored.
+  failed rather than stored. A paragraph longer than 12 000 characters is never
+  sent — it would crowd the request on its own — and is reported as failed too.
 - An EPUB is shown as the original, as the translation in place of it, or
   bilingual with the translation under each paragraph (kept inside table cells
   and list items rather than replacing them). A PDF page is a picture, so its

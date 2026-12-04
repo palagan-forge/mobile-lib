@@ -1,5 +1,5 @@
-import { loadActiveProvider, readTargetLanguage } from '@/lib/ai/provider';
-import { readSetting, SETTING_KEYS, writeSetting } from '@/lib/db/settings';
+import { loadActiveProvider, readAutoTranslateChapter, readTargetLanguage } from '@/lib/ai/provider';
+import { SETTING_KEYS, writeSetting } from '@/lib/db/settings';
 import { listTerms, listTranslationsForHref, upsertTerms, upsertTranslations } from '@/lib/db/translations';
 import { useLibrary } from '@/lib/library/library-provider';
 import type { Book, Translation, TranslationMode, TranslationTerm } from '@/lib/library/types';
@@ -444,7 +444,7 @@ export function useBookTranslation({
         pushRows(nextHref, modeRef.current);
 
         if (format === 'epub' && modeRef.current !== 'original') {
-          return readSetting<boolean>(SETTING_KEYS.autoTranslateChapter).then((auto) => {
+          return readAutoTranslateChapter().then((auto) => {
             if (auto && ticket === relocationRef.current && !abortRef.current) {
               autoTimerRef.current = setTimeout(() => {
                 void translateRef.current({ silent: true });

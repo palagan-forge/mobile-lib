@@ -81,13 +81,16 @@ export async function runTranslationJob(input: TranslationJobInput): Promise<Tra
   }
 
   const batches = planBatches(pending, { crossHref: input.crossHref });
+  // A block larger than one request is never sent (see BLOCK_MAX_CHARS); it
+  // still counts as not translated, so a run cannot claim it covered everything.
+  const planned = batches.reduce((count, batch) => count + batch.length, 0);
   const progress: TranslationJobProgress = {
     status: 'translating',
     batchIndex: 0,
     batchCount: batches.length,
     done: 0,
     total: pending.length,
-    failed: 0,
+    failed: pending.length - planned,
     message: null,
   };
 
@@ -96,7 +99,7 @@ export async function runTranslationJob(input: TranslationJobInput): Promise<Tra
   if (batches.length === 0) {
     progress.status = 'done';
     report();
-    return { translated: 0, failed: 0, skipped, status: 'done', message: null };
+    return { translated: 0, failed: progress.failed, skipped, status: 'done', message: null };
   }
 
   let previous = initialContext(input.blocks, pending, cachedByKey);

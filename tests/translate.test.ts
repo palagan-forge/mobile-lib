@@ -328,6 +328,24 @@ describe('runTranslationJob', () => {
     expect(result).toMatchObject({ translated: 4, failed: 0, status: 'done' });
   });
 
+  test('counts a block too big to send as failed instead of losing it', async () => {
+    const blocks = [block('a', 0, 'ok'), block('a', 1, 'z'.repeat(13000))];
+    const { provider } = fakeProvider(echoAll);
+
+    const result = await runTranslationJob(jobInput({ blocks, provider }));
+
+    expect(result).toMatchObject({ translated: 1, failed: 1, status: 'done' });
+  });
+
+  test('reports a run of only oversized blocks as failed', async () => {
+    const blocks = [block('a', 0, 'z'.repeat(13000))];
+    const { provider } = fakeProvider(echoAll);
+
+    const result = await runTranslationJob(jobInput({ blocks, provider }));
+
+    expect(result).toMatchObject({ translated: 0, failed: 1, status: 'done' });
+  });
+
   test('retries a failing batch, then reports the error without losing earlier work', async () => {
     const blocks = [block('a', 0, 'One'), block('b', 5, 'Two')];
     const { provider, calls } = fakeProvider((input) => {
