@@ -41,7 +41,8 @@
         {
           "photosPermission": "Aplikasi membutuhkan akses ke foto untuk memilih thumbnail buku."
         }
-      ]
+      ],
+      "expo-secure-store"
     ],
     "experiments": {
       "typedRoutes": true
