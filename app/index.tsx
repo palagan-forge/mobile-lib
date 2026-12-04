@@ -11,7 +11,7 @@ import { formatFileSize } from '@/lib/library/format';
 import { useLibrary } from '@/lib/library/library-provider';
 import { cn } from '@/lib/utils';
 import { useRouter } from 'expo-router';
-import { AlertCircle, CheckCircle2, Plus, Search, X } from 'lucide-react-native';
+import { AlertCircle, CheckCircle2, Plus, Search, Settings, X } from 'lucide-react-native';
 import * as React from 'react';
 import { ActivityIndicator, FlatList, Pressable, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -98,6 +98,14 @@ export default function LibraryScreen() {
           </View>
 
           <View className="flex-row items-center gap-1">
+            <Button
+              variant="ghost"
+              size="icon"
+              className="rounded-full"
+              accessibilityLabel="Pengaturan AI provider"
+              onPress={() => router.push('/settings/ai-provider')}>
+              <Icon as={Settings} className="size-5" />
+            </Button>
             <ThemeToggle />
             <Button size="sm" onPress={importBooks} disabled={isImporting}>
               <Icon as={Plus} className="size-4" />
