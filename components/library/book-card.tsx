@@ -22,6 +22,10 @@ function BookCardComponent({ book, onPress, onOpenActions }: BookCardProps) {
     : book.progressPercent >= 1
       ? `${Math.round(book.progressPercent)}% dibaca`
       : 'Lanjut membaca';
+  const translationLabel =
+    book.translatedSections > 0 && book.translationSpan && book.translationSpan > 0
+      ? `Terjemahan ~${Math.min(100, Math.round((book.translatedSections / book.translationSpan) * 100))}%`
+      : null;
 
   return (
     <View className="border-border bg-card flex-row items-center gap-2 rounded-xl border p-3">
@@ -51,7 +55,10 @@ function BookCardComponent({ book, onPress, onOpenActions }: BookCardProps) {
             <Text className="text-muted-foreground text-xs">{formatFileSize(book.fileSize)}</Text>
           </View>
 
-          <Text className="text-muted-foreground text-xs">{readLabel}</Text>
+          <Text className="text-muted-foreground text-xs">
+            {readLabel}
+            {translationLabel ? ` · ${translationLabel}` : ''}
+          </Text>
         </View>
       </Pressable>
 

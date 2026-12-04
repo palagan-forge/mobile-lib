@@ -10,7 +10,7 @@ import { Text } from '@/components/ui/text';
 import { formatFileSize } from '@/lib/library/format';
 import { useLibrary } from '@/lib/library/library-provider';
 import { cn } from '@/lib/utils';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { AlertCircle, CheckCircle2, Plus, Search, Settings, X } from 'lucide-react-native';
 import * as React from 'react';
 import { ActivityIndicator, FlatList, Pressable, View } from 'react-native';
@@ -30,8 +30,17 @@ export default function LibraryScreen() {
     changeGenre,
     renameBook,
     removeBook,
+    refresh,
     dismissNotice,
   } = useLibrary();
+
+  // Reading and translating happen on other screens; coming back here shows
+  // the new reading progress and translation coverage without a relaunch.
+  useFocusEffect(
+    React.useCallback(() => {
+      void refresh();
+    }, [refresh])
+  );
 
   const [query, setQuery] = React.useState('');
   const deferredQuery = React.useDeferredValue(query);
