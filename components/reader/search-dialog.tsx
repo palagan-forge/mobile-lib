@@ -77,7 +77,7 @@ export function SearchDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-h-full gap-0 p-0">
+      <DialogContent className="gap-0 p-0">
         <View className="gap-4 p-6 pb-4">
           <DialogHeader>
             <DialogTitle className="pr-6">Cari di buku</DialogTitle>

@@ -52,7 +52,7 @@ export function TocDialog({ open, onOpenChange, toc, activeIndex, onPick }: TocD
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-full p-0">
+      <DialogContent className="p-0">
         <ScrollView
           ref={scrollRef}
           style={{ flexShrink: 1 }}

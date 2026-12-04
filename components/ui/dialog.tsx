@@ -4,11 +4,22 @@ import { cn } from '@/lib/utils';
 import * as DialogPrimitive from '@rn-primitives/dialog';
 import { X } from 'lucide-react-native';
 import * as React from 'react';
-import { Platform, Text, View, type GestureResponderEvent, type ViewProps } from 'react-native';
+import {
+  Platform,
+  Text,
+  View,
+  useWindowDimensions,
+  type GestureResponderEvent,
+  type ViewProps,
+} from 'react-native';
 import { FadeIn, FadeOut, ReduceMotion } from 'react-native-reanimated';
 import { FullWindowOverlay as RNFullWindowOverlay } from 'react-native-screens';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 const Dialog = DialogPrimitive.Root;
+
+/** Matches the overlay's `p-4`, which the content's height budget must leave out. */
+const OVERLAY_PADDING = 16;
 
 const DialogTrigger = DialogPrimitive.Trigger;
 
@@ -66,11 +77,15 @@ function DialogOverlay({
 function DialogContent({
   className,
   portalHost,
+  style,
   children,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   portalHost?: string;
 }) {
+  const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
+
   return (
     <DialogPortal hostName={portalHost}>
       <DialogOverlay>
@@ -82,6 +97,16 @@ function DialogContent({
             }),
             className
           )}
+          // The overlay is drawn over the status and navigation bars
+          // (edge-to-edge), so a dialog that grows to the full height has to be
+          // inset by them or its title ends up under the clock. The explicit
+          // height replaces `max-h-full`, which would ignore the margins.
+          style={{
+            marginTop: insets.top,
+            marginBottom: insets.bottom,
+            maxHeight: windowHeight - insets.top - insets.bottom - OVERLAY_PADDING * 2,
+            ...style,
+          }}
           {...props}>
           <>{children}</>
           <DialogPrimitive.Close
