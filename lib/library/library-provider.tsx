@@ -14,12 +14,13 @@ import {
   updateBookThumbnail,
   updateBookTitle,
   updateBookTotalPages,
+  updateBookTranslationMode,
   updateReadingProgress,
 } from '@/lib/db/books';
 import { getErrorMessage } from '@/lib/library/errors';
 import { UNCATEGORIZED_GENRE } from '@/lib/library/format';
 import { importDocument } from '@/lib/library/import-book';
-import type { Book, ReadingMode, ThumbnailAsset } from '@/lib/library/types';
+import type { Book, ReadingMode, ThumbnailAsset, TranslationMode } from '@/lib/library/types';
 import { deleteStoredBookFile } from '@/lib/storage/book-files';
 import {
   deleteStoredThumbnail,
@@ -54,6 +55,7 @@ type LibraryContextValue = {
   ) => Promise<void>;
   setTotalPages: (id: string, totalPages: number) => Promise<void>;
   changeReadingMode: (id: string, mode: ReadingMode) => Promise<void>;
+  changeTranslationMode: (id: string, mode: TranslationMode) => Promise<void>;
   setCustomThumbnail: (id: string, asset: ThumbnailAsset) => Promise<void>;
   resetThumbnail: (id: string) => Promise<void>;
   requestThumbnail: (id: string) => void;
@@ -403,6 +405,13 @@ export function LibraryProvider({ children }: React.PropsWithChildren) {
     );
   }, []);
 
+  const changeTranslationMode = React.useCallback(async (id: string, mode: TranslationMode) => {
+    await updateBookTranslationMode(id, mode);
+    setBooks((current) =>
+      current.map((book) => (book.id === id ? { ...book, translationMode: mode } : book))
+    );
+  }, []);
+
   const setCustomThumbnail = React.useCallback(
     async (id: string, asset: ThumbnailAsset) => {
       const book = books.find((item) => item.id === id) ?? (await getBookById(id));
@@ -514,6 +523,7 @@ export function LibraryProvider({ children }: React.PropsWithChildren) {
       saveProgress,
       setTotalPages,
       changeReadingMode,
+      changeTranslationMode,
       setCustomThumbnail,
       resetThumbnail,
       requestThumbnail,
@@ -535,6 +545,7 @@ export function LibraryProvider({ children }: React.PropsWithChildren) {
       saveProgress,
       setTotalPages,
       changeReadingMode,
+      changeTranslationMode,
       setCustomThumbnail,
       resetThumbnail,
       requestThumbnail,

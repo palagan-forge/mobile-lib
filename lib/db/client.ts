@@ -51,6 +51,42 @@ const MIGRATIONS: readonly string[] = [
   `
   ALTER TABLE notes ADD COLUMN quote TEXT;
   `,
+  `
+  ALTER TABLE books ADD COLUMN translation_mode TEXT NOT NULL DEFAULT 'original';
+
+  CREATE TABLE IF NOT EXISTS translations (
+    id TEXT PRIMARY KEY NOT NULL,
+    book_id TEXT NOT NULL,
+    target_lang TEXT NOT NULL,
+    href TEXT NOT NULL,
+    block_index INTEGER NOT NULL,
+    source_hash TEXT NOT NULL,
+    source_text TEXT NOT NULL,
+    translated_text TEXT NOT NULL,
+    model TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    FOREIGN KEY (book_id) REFERENCES books (id) ON DELETE CASCADE
+  );
+
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_translations_block
+    ON translations (book_id, target_lang, href, block_index);
+
+  CREATE TABLE IF NOT EXISTS translation_terms (
+    book_id TEXT NOT NULL,
+    target_lang TEXT NOT NULL,
+    source TEXT NOT NULL,
+    target TEXT NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (book_id, target_lang, source),
+    FOREIGN KEY (book_id) REFERENCES books (id) ON DELETE CASCADE
+  );
+
+  CREATE TABLE IF NOT EXISTS app_settings (
+    key TEXT PRIMARY KEY NOT NULL,
+    value TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  `,
 ];
 
 let databasePromise: Promise<SQLite.SQLiteDatabase> | null = null;

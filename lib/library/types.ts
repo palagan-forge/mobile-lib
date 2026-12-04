@@ -6,6 +6,14 @@ export type ReadingMode = 'paged' | 'scroll';
 
 export type ThumbnailSource = 'auto' | 'custom';
 
+/**
+ * How a translated EPUB is shown: the original text, the translation in its
+ * place, or the translation with the original kept underneath each paragraph.
+ */
+export const TRANSLATION_MODES = ['original', 'translated', 'bilingual'] as const;
+
+export type TranslationMode = (typeof TRANSLATION_MODES)[number];
+
 export type ThumbnailAsset = {
   uri: string;
 };
@@ -24,6 +32,7 @@ export type Book = {
   readingMode: ReadingMode;
   thumbnailUri: string | null;
   thumbnailSource: ThumbnailSource;
+  translationMode: TranslationMode;
   createdAt: number;
   lastOpenedAt: number;
 };
@@ -42,8 +51,45 @@ export type BookRow = {
   reading_mode: string;
   thumbnail_uri: string | null;
   thumbnail_source: string;
+  translation_mode: string;
   created_at: number;
   last_opened_at: number;
+};
+
+export type Translation = {
+  id: string;
+  bookId: string;
+  /** BCP-47-ish code the passage was translated into (`id`, `en`, ...). */
+  targetLang: string;
+  /** EPUB: the spine href. PDF: `page:N`. */
+  href: string;
+  /** Ordinal of the paragraph-like block inside `href` (document order). */
+  blockIndex: number;
+  /** Hash of the normalised source text, so a changed block is not reused. */
+  sourceHash: string;
+  /** Encoded source with placeholder markup; what the runtime compares against. */
+  sourceText: string;
+  translatedText: string;
+  model: string;
+  createdAt: number;
+};
+
+export type TranslationRow = {
+  id: string;
+  book_id: string;
+  target_lang: string;
+  href: string;
+  block_index: number;
+  source_hash: string;
+  source_text: string;
+  translated_text: string;
+  model: string;
+  created_at: number;
+};
+
+export type TranslationTerm = {
+  source: string;
+  target: string;
 };
 
 export type Note = {

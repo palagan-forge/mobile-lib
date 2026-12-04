@@ -6,6 +6,8 @@ import {
   type BookRow,
   type ReadingMode,
   type ThumbnailSource,
+  type TranslationMode,
+  TRANSLATION_MODES,
 } from '@/lib/library/types';
 
 function toFileType(value: string): BookFileType {
@@ -14,6 +16,12 @@ function toFileType(value: string): BookFileType {
 
 function toReadingMode(value: string): ReadingMode {
   return value === 'scroll' ? 'scroll' : 'paged';
+}
+
+function toTranslationMode(value: string): TranslationMode {
+  return (TRANSLATION_MODES as readonly string[]).includes(value)
+    ? (value as TranslationMode)
+    : 'original';
 }
 
 function toThumbnailSource(value: string): ThumbnailSource {
@@ -35,6 +43,7 @@ function toBook(row: BookRow): Book {
     readingMode: toReadingMode(row.reading_mode),
     thumbnailUri: row.thumbnail_uri,
     thumbnailSource: toThumbnailSource(row.thumbnail_source),
+    translationMode: toTranslationMode(row.translation_mode),
     createdAt: row.created_at,
     lastOpenedAt: row.last_opened_at,
   };
@@ -93,6 +102,19 @@ export async function insertBook(book: Book): Promise<void> {
 export async function updateBookReadingMode(id: string, mode: ReadingMode): Promise<void> {
   const database = await getDatabase();
   const result = await database.runAsync('UPDATE books SET reading_mode = ? WHERE id = ?;', mode, id);
+
+  if (result.changes === 0) {
+    throw new Error('Buku tidak ditemukan.');
+  }
+}
+
+export async function updateBookTranslationMode(id: string, mode: TranslationMode): Promise<void> {
+  const database = await getDatabase();
+  const result = await database.runAsync(
+    'UPDATE books SET translation_mode = ? WHERE id = ?;',
+    mode,
+    id
+  );
 
   if (result.changes === 0) {
     throw new Error('Buku tidak ditemukan.');
