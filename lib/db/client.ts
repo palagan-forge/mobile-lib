@@ -48,6 +48,9 @@ const MIGRATIONS: readonly string[] = [
   ALTER TABLE books ADD COLUMN thumbnail_uri TEXT;
   ALTER TABLE books ADD COLUMN thumbnail_source TEXT NOT NULL DEFAULT 'auto';
   `,
+  `
+  ALTER TABLE notes ADD COLUMN quote TEXT;
+  `,
 ];
 
 let databasePromise: Promise<SQLite.SQLiteDatabase> | null = null;

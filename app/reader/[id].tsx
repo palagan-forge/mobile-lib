@@ -1,6 +1,7 @@
 import { NotesDialog } from '@/components/reader/notes-dialog';
 import { SearchDialog } from '@/components/reader/search-dialog';
 import { SearchResultBar } from '@/components/reader/search-result-bar';
+import { SelectionBar } from '@/components/reader/selection-bar';
 import { TocDialog } from '@/components/reader/toc-dialog';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { Button } from '@/components/ui/button';
@@ -15,11 +16,13 @@ import {
   buildReaderHtml,
   isReaderUrl,
   jsApplySettings,
+  jsClearSelection,
   jsDisplay,
   jsNext,
   jsPrev,
   jsSearch,
   jsSetHighlights,
+  jsSetNoteMarks,
   jsSetZoom,
   parseMessage,
   READER_BASE_URL,
@@ -32,6 +35,7 @@ import type {
   BookFormat,
   ReaderLocation,
   ReaderSearchResult,
+  ReaderSelection,
   ReaderTocEntry,
 } from '@/lib/reader/types';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -138,6 +142,10 @@ export default function ReaderScreen() {
   const [location, setLocation] = React.useState<ReaderLocation | null>(null);
   const [notes, setNotes] = React.useState<Note[]>([]);
   const [isNotesOpen, setIsNotesOpen] = React.useState(false);
+  // The passage on screen that is selected right now (drives the selection
+  // bar), and the one the reader chose to keep (drives the notes dialog).
+  const [selection, setSelection] = React.useState<ReaderSelection | null>(null);
+  const [noteQuote, setNoteQuote] = React.useState<ReaderSelection | null>(null);
   const [toc, setToc] = React.useState<ReaderTocEntry[]>([]);
   const [isTocOpen, setIsTocOpen] = React.useState(false);
   const [isSearchOpen, setIsSearchOpen] = React.useState(false);
@@ -190,6 +198,8 @@ export default function ReaderScreen() {
     setLoadProgress(0);
     setLocation(null);
     setNotes([]);
+    setSelection(null);
+    setNoteQuote(null);
     setToc([]);
     setIsTocOpen(false);
     setIsSearchOpen(false);
@@ -285,6 +295,22 @@ export default function ReaderScreen() {
     void loadNotes();
   }, [loadNotes]);
 
+  // Tint every saved quote where it lives in the book. Only EPUB notes carry
+  // a CFI range; PDF notes point at a page and have nothing to tint.
+  React.useEffect(() => {
+    if (!isRendered || format !== 'epub') {
+      return;
+    }
+
+    webviewRef.current?.injectJavaScript(
+      jsSetNoteMarks(
+        notes
+          .filter((note) => note.quote && note.pageOrPosition.startsWith('epubcfi('))
+          .map((note) => note.pageOrPosition)
+      )
+    );
+  }, [notes, isRendered, format]);
+
   React.useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {
       if (state !== 'active') {
@@ -340,8 +366,21 @@ export default function ReaderScreen() {
 
           setLocation(nextLocation);
           queueProgress(nextLocation);
+          // The selected passage is no longer on screen after a move.
+          setSelection(null);
           break;
         }
+        case 'selection':
+          setSelection((current) => {
+            const next: ReaderSelection | null = message.text
+              ? { text: message.text, cfi: message.cfi }
+              : null;
+
+            return current && next && current.text === next.text && current.cfi === next.cfi
+              ? current
+              : next;
+          });
+          break;
         case 'rendered':
           setIsRendered(true);
           break;
@@ -378,17 +417,20 @@ export default function ReaderScreen() {
     [bookId, queueProgress, setTotalPages]
   );
 
-  async function handleAddNote(content: string) {
-    if (!book || !location) {
+  async function handleAddNote(content: string, quote?: ReaderSelection) {
+    const position = quote?.cfi ?? location?.cfi;
+
+    if (!book || !position) {
       throw new Error('Posisi baca belum siap. Coba lagi setelah halaman tampil.');
     }
 
     await insertNote({
       id: createId('note'),
       bookId: book.id,
-      pageOrPosition: location.cfi,
+      pageOrPosition: position,
       positionLabel: describeLocation(location),
       content,
+      quote: quote?.text ?? null,
       createdAt: Date.now(),
     });
 
@@ -403,6 +445,30 @@ export default function ReaderScreen() {
   function handleJumpToNote(note: Note) {
     webviewRef.current?.injectJavaScript(jsDisplay(note.pageOrPosition));
     setIsNotesOpen(false);
+  }
+
+  function handleSaveSelection() {
+    if (!selection) {
+      return;
+    }
+
+    // The dialog opening takes focus and drops the selection in the book, so
+    // the passage is handed over before that happens.
+    setNoteQuote(selection);
+    setSelection(null);
+    setIsNotesOpen(true);
+  }
+
+  function handleDismissSelection() {
+    setSelection(null);
+    webviewRef.current?.injectJavaScript(jsClearSelection());
+  }
+
+  function handleNotesOpenChange(nextOpen: boolean) {
+    setIsNotesOpen(nextOpen);
+    if (!nextOpen) {
+      setNoteQuote(null);
+    }
   }
 
   function runSearch(query: string) {
@@ -601,6 +667,14 @@ export default function ReaderScreen() {
               </Pressable>
             ) : null}
 
+            {selection ? (
+              <SelectionBar
+                text={selection.text}
+                onSave={handleSaveSelection}
+                onDismiss={handleDismissSelection}
+              />
+            ) : null}
+
             {isBusy ? (
               <View
                 className="absolute inset-0 items-center justify-center gap-3 px-8"
@@ -664,9 +738,10 @@ export default function ReaderScreen() {
         <>
           <NotesDialog
             open={isNotesOpen}
-            onOpenChange={setIsNotesOpen}
+            onOpenChange={handleNotesOpenChange}
             notes={notes}
             currentLabel={describeLocation(location)}
+            quote={noteQuote}
             onAdd={handleAddNote}
             onDelete={handleDeleteNote}
             onJump={handleJumpToNote}

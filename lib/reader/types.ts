@@ -40,6 +40,13 @@ export type ReaderSearchResult = {
   chapter: string;
 };
 
+/** A passage the reader selected in the book (EPUB), offered to be kept as a note. */
+export type ReaderSelection = {
+  text: string;
+  /** CFI range of the passage; null when it could not be mapped (e.g. across sections). */
+  cfi: string | null;
+};
+
 export type ReaderMessage =
   | { type: 'ready' }
   | {

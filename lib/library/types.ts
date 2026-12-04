@@ -52,6 +52,8 @@ export type Note = {
   pageOrPosition: string;
   positionLabel: string | null;
   content: string;
+  /** Text the reader selected before saving the note; null for a plain position note. */
+  quote: string | null;
   createdAt: number;
 };
 
@@ -61,5 +63,6 @@ export type NoteRow = {
   page_or_position: string;
   position_label: string | null;
   content: string;
+  quote: string | null;
   created_at: number;
 };

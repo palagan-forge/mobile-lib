@@ -78,6 +78,19 @@ export function jsSetHighlights(query: string, cfis: readonly string[]): string 
   return statement(`window.Reader.setHighlights(${literal(query)}, ${literal(cfis)})`);
 }
 
+/**
+ * Tints the quote of every saved note on the page (EPUB; the PDF engine has no
+ * selection and ignores it). Pass the full list each time; it replaces the marks.
+ */
+export function jsSetNoteMarks(cfis: readonly string[]): string {
+  return statement(`window.Reader.setNoteMarks(${literal(cfis)})`);
+}
+
+/** Drops the text selection in the reader, which also hides the selection bar. */
+export function jsClearSelection(): string {
+  return statement('window.Reader.clearSelection()');
+}
+
 /** PDF in paged mode only; 1 is fit-to-page. Ignored by the EPUB engine. */
 export function jsSetZoom(level: number): string {
   return statement(`window.Reader.setZoom(${Number(level) || 1})`);

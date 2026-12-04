@@ -12,8 +12,9 @@ import { Text } from '@/components/ui/text';
 import { getErrorMessage } from '@/lib/library/errors';
 import { formatDate } from '@/lib/library/format';
 import type { Note } from '@/lib/library/types';
+import type { ReaderSelection } from '@/lib/reader/types';
 import { cn } from '@/lib/utils';
-import { StickyNote, Trash2 } from 'lucide-react-native';
+import { Highlighter, StickyNote, Trash2 } from 'lucide-react-native';
 import * as React from 'react';
 import { Keyboard, Pressable, ScrollView, View } from 'react-native';
 
@@ -22,16 +23,37 @@ type NotesDialogProps = {
   onOpenChange: (open: boolean) => void;
   notes: Note[];
   currentLabel: string | null;
-  onAdd: (content: string) => Promise<void>;
+  /** A passage the reader just selected and chose to keep; the note is saved on it. */
+  quote?: ReaderSelection | null;
+  onAdd: (content: string, quote?: ReaderSelection) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
   onJump: (note: Note) => void;
 };
+
+/** The passage a note was saved on, shown above whatever the reader wrote about it. */
+function QuoteBlock({ text, compact = false }: { text: string; compact?: boolean }) {
+  return (
+    <View
+      className={cn(
+        'bg-muted border-primary gap-1 rounded-md border-l-2 py-2 pr-2 pl-3',
+        compact && 'py-1.5'
+      )}>
+      <Text className="text-muted-foreground text-[11px] font-medium tracking-wide uppercase">
+        Kutipan
+      </Text>
+      <Text className={cn('leading-5 italic', compact ? 'text-xs' : 'text-sm')} numberOfLines={6}>
+        “{text}”
+      </Text>
+    </View>
+  );
+}
 
 export function NotesDialog({
   open,
   onOpenChange,
   notes,
   currentLabel,
+  quote = null,
   onAdd,
   onDelete,
   onJump,
@@ -53,10 +75,12 @@ export function NotesDialog({
     onOpenChange(nextOpen);
   }
 
-  async function handleAdd() {
-    const content = draft.trim();
+  // A quote can be saved on its own; a plain note needs something written.
+  const canSave =
+    !isAdding && Boolean(quote?.cfi || currentLabel) && (Boolean(quote) || draft.trim().length > 0);
 
-    if (content.length === 0 || isAdding) {
+  async function handleAdd() {
+    if (!canSave) {
       return;
     }
 
@@ -64,7 +88,7 @@ export function NotesDialog({
     setError(null);
 
     try {
-      await onAdd(content);
+      await onAdd(draft.trim(), quote ?? undefined);
       setDraft('');
       Keyboard.dismiss();
     } catch (addError) {
@@ -93,7 +117,7 @@ export function NotesDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-h-full p-0">
+      <DialogContent className="p-0">
         <ScrollView
           style={{ flexShrink: 1 }}
           contentContainerStyle={{ gap: 16, padding: 24 }}
@@ -102,23 +126,37 @@ export function NotesDialog({
           <DialogHeader>
             <DialogTitle className="pr-6">Catatan</DialogTitle>
             <DialogDescription>
-              {currentLabel ?? 'Buka halaman untuk menandai posisi catatan.'}
+              {quote
+                ? 'Simpan kutipan ini sebagai catatan; tandanya tetap terlihat di buku.'
+                : (currentLabel ?? 'Buka halaman untuk menandai posisi catatan.')}
             </DialogDescription>
           </DialogHeader>
+
+          {quote ? (
+            <View className="gap-2">
+              <QuoteBlock text={quote.text} />
+              <Text className="text-muted-foreground text-xs">
+                Blok teks di buku lalu ketuk “Simpan ke catatan” untuk menyimpan kutipan seperti
+                ini.
+              </Text>
+            </View>
+          ) : null}
 
           <View className="gap-2">
             <Input
               value={draft}
               onChangeText={setDraft}
-              placeholder="Tulis catatan untuk posisi ini..."
+              placeholder={
+                quote
+                  ? 'Catatanmu untuk kutipan ini (opsional)...'
+                  : 'Tulis catatan untuk posisi ini...'
+              }
               multiline
               textAlignVertical="top"
               className="min-h-24 py-3"
             />
-            <Button
-              onPress={handleAdd}
-              disabled={isAdding || !currentLabel || draft.trim().length === 0}>
-              <Text>{isAdding ? 'Menyimpan...' : 'Simpan catatan'}</Text>
+            <Button onPress={handleAdd} disabled={!canSave}>
+              <Text>{isAdding ? 'Menyimpan...' : quote ? 'Simpan kutipan' : 'Simpan catatan'}</Text>
             </Button>
           </View>
 
@@ -147,18 +185,26 @@ export function NotesDialog({
                   )}>
                   <Pressable
                     onPress={() => onJump(note)}
-                    className="gap-1.5 active:opacity-70"
+                    className="gap-2 active:opacity-70"
                     accessibilityRole="button"
                     accessibilityLabel={`Buka ${note.positionLabel ?? 'posisi catatan'}`}>
                     <View className="flex-row items-center justify-between gap-2">
-                      <Text className="text-muted-foreground text-xs font-medium">
-                        {note.positionLabel ?? 'Posisi catatan'}
-                      </Text>
+                      <View className="flex-row items-center gap-1.5">
+                        {note.quote ? (
+                          <Icon as={Highlighter} className="text-primary size-3.5" />
+                        ) : null}
+                        <Text className="text-muted-foreground text-xs font-medium">
+                          {note.positionLabel ?? 'Posisi catatan'}
+                        </Text>
+                      </View>
                       <Text className="text-muted-foreground text-xs">
                         {formatDate(note.createdAt)}
                       </Text>
                     </View>
-                    <Text className="text-sm leading-5">{note.content}</Text>
+                    {note.quote ? <QuoteBlock text={note.quote} compact /> : null}
+                    {note.content ? (
+                      <Text className="text-sm leading-5">{note.content}</Text>
+                    ) : null}
                   </Pressable>
 
                   <Button

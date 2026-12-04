@@ -114,6 +114,18 @@ matches.
 Pure position helpers live in `lib/reader/navigation.ts`; the messages the
 runtime sends are typed in `lib/reader/types.ts`.
 
+## Notes from a selection
+
+Selecting a passage in an EPUB shows a bar over the page with **Simpan ke
+catatan**. The notes dialog opens on that quote: save it as is, or add a comment
+first. The note keeps the quote and the CFI range it came from, so tapping it in
+the list jumps back to the passage, and every saved quote stays tinted amber in
+the book (separate from search marks, which use the accent colour). Plain
+position notes work as before.
+
+A PDF page is a rendered image, so there is no text to select there — PDF notes
+remain position notes. The `quote` column is nullable for that reason.
+
 ## Deploy with EAS
 
 The easiest way to deploy your app is with [Expo Application Services (EAS)](https://expo.dev/eas). `eas.json` defines a `preview` profile that produces an installable APK for testing and a `production` profile with automatic version bumps.

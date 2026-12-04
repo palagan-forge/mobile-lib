@@ -67,6 +67,18 @@
     fill-opacity: var(--hit-opacity);
     mix-blend-mode: var(--hit-blend);
   }
+  /* Saved notes mark their quote with their own amber, so a reader's own
+     highlights never look like leftovers of a search. */
+  :root {
+    --note-fill: #f59e0b;
+    --note-opacity: 0.28;
+    --note-blend: multiply;
+  }
+  .reader-note {
+    fill: var(--note-fill);
+    fill-opacity: var(--note-opacity);
+    mix-blend-mode: var(--note-blend);
+  }
 
   /* ---- PDF ---- */
   #pdf-stage {
