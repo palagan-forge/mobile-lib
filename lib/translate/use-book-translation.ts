@@ -127,11 +127,14 @@ export function useBookTranslation({
   const autoTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   // Counts every section move so a slow load for a section left behind is dropped.
   const relocationRef = React.useRef(0);
+  // Read by callbacks that must not be rebuilt when the job starts or ends.
+  const isTranslatingRef = React.useRef(false);
 
   modeRef.current = mode;
   langRef.current = targetLang;
   hrefRef.current = href;
   pageSpanRef.current = pageSpan;
+  isTranslatingRef.current = isTranslating;
 
   /** The ref is the source of truth; the state only tells React to render. */
   const setRowsByHref = React.useCallback((next: RowsByHref) => {
@@ -463,8 +466,14 @@ export function useBookTranslation({
     setIsPanelOpen(open);
 
     if (!open) {
-      setProgress(null);
       setNotice(null);
+
+      // A job under way keeps its progress: closing the panel must not hide a
+      // run that is still going (and still cancellable when it is reopened).
+      // A finished job's summary is dropped so the next open starts clean.
+      if (!isTranslatingRef.current) {
+        setProgress(null);
+      }
     }
   }, []);
 

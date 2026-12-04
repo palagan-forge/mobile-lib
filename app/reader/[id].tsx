@@ -611,7 +611,9 @@ export default function ReaderScreen() {
       label: 'Terjemahan',
       icon: Languages,
       hint: translation.isTranslating
-        ? 'Sedang menerjemahkan...'
+        ? translation.progress
+          ? `Menerjemahkan ${translation.progress.done} dari ${translation.progress.total} paragraf...`
+          : 'Sedang menerjemahkan...'
         : translation.mode === 'bilingual'
           ? 'Berdampingan dengan teks asli'
           : translation.mode === 'translated'

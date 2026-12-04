@@ -217,22 +217,27 @@ export function TranslateDialog({
             </View>
           ) : null}
 
-          {isTranslating && progress ? (
+          {isTranslating ? (
             <View className="gap-2">
               <View className="flex-row items-center gap-2">
                 <ActivityIndicator />
                 <Text className="text-muted-foreground flex-1 text-sm" numberOfLines={1}>
-                  Menerjemahkan {progress.done} dari {progress.total} paragraf
-                  {progress.batchCount > 1 ? ` · bagian ${progress.batchIndex}/${progress.batchCount}` : ''}
+                  {progress
+                    ? `Menerjemahkan ${progress.done} dari ${progress.total} paragraf${
+                        progress.batchCount > 1 ? ` · bagian ${progress.batchIndex}/${progress.batchCount}` : ''
+                      }`
+                    : 'Menerjemahkan...'}
                 </Text>
                 <Button variant="outline" size="sm" onPress={onCancel}>
                   <Icon as={Square} className="size-3.5" />
                   <Text>Batal</Text>
                 </Button>
               </View>
-              <View className="bg-muted h-1.5 overflow-hidden rounded-full">
-                <View className="bg-primary h-full rounded-full" style={{ width: `${percent}%` }} />
-              </View>
+              {progress ? (
+                <View className="bg-muted h-1.5 overflow-hidden rounded-full">
+                  <View className="bg-primary h-full rounded-full" style={{ width: `${percent}%` }} />
+                </View>
+              ) : null}
             </View>
           ) : (
             <View className="flex-row items-center gap-2">
