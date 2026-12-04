@@ -47,6 +47,32 @@ export type ReaderSelection = {
   cfi: string | null;
 };
 
+/**
+ * One paragraph-like block of what the reader shows, its inline markup
+ * flattened into numbered tags (`He <1>said</1> hi.`). `href` is the EPUB
+ * spine href or the PDF `page:N` the block belongs to; `hash` is of `text`.
+ */
+export type ReaderBlock = {
+  href: string;
+  /** Ordinal inside `href`, in reading order; stable as long as the file is. */
+  index: number;
+  text: string;
+  hash: string;
+};
+
+/** A page range (PDF), inclusive; both 1-based page numbers. */
+export type ReaderPageRange = {
+  from: number;
+  to: number;
+};
+
+/** What the app sends back to show cached translations of one section or page. */
+export type ReaderTranslationRow = {
+  blockIndex: number;
+  sourceHash: string;
+  translatedText: string;
+};
+
 export type ReaderMessage =
   | { type: 'ready' }
   | {
@@ -75,4 +101,5 @@ export type ReaderMessage =
   | { type: 'externalLink'; url: string }
   | { type: 'selection'; text: string; cfi: string | null }
   | { type: 'searchResults'; query: string; results: ReaderSearchResult[]; done: boolean }
-  | { type: 'zoom'; level: number };
+  | { type: 'zoom'; level: number }
+  | { type: 'blocks'; href: string | null; blocks: ReaderBlock[] };

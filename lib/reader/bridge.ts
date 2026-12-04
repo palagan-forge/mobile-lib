@@ -1,5 +1,11 @@
-import type { BookFormat, ReaderMessage, ReaderPalette } from '@/lib/reader/types';
-import type { ReadingMode } from '@/lib/library/types';
+import type {
+  BookFormat,
+  ReaderMessage,
+  ReaderPageRange,
+  ReaderPalette,
+  ReaderTranslationRow,
+} from '@/lib/reader/types';
+import type { ReadingMode, TranslationMode } from '@/lib/library/types';
 
 type VendorModule = typeof import('@/lib/reader/generated/vendor');
 
@@ -94,6 +100,28 @@ export function jsClearSelection(): string {
 /** PDF in paged mode only; 1 is fit-to-page. Ignored by the EPUB engine. */
 export function jsSetZoom(level: number): string {
   return statement(`window.Reader.setZoom(${Number(level) || 1})`);
+}
+
+/**
+ * Asks for the translatable blocks of what is on screen — an EPUB section, or
+ * a PDF page (a range of up to five pages with `{ from, to }`). The runtime
+ * answers with a `blocks` message.
+ */
+export function jsExtractBlocks(range?: ReaderPageRange): string {
+  return statement(`window.Reader.extractBlocks(${literal(range ?? null)})`);
+}
+
+/**
+ * Shows cached translations in the EPUB on screen: `mode` is how they read
+ * (in place, appended under the original, or not at all) and `rows` are the
+ * translations of `href`. Sent again per section as the reader moves on.
+ */
+export function jsSetTranslation(payload: {
+  mode: TranslationMode;
+  href: string;
+  rows: readonly ReaderTranslationRow[];
+}): string {
+  return statement(`window.Reader.setTranslation(${literal(payload)})`);
 }
 
 /** Only the reader document and its own about:/data: frames may load. */
