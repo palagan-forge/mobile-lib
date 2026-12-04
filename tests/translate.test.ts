@@ -268,7 +268,7 @@ describe('runTranslationJob', () => {
 
     expect(result).toEqual({ translated: 2, failed: 0, skipped: 1, status: 'done', message: null });
     expect(calls).toHaveLength(1);
-    expect(calls[0].blocks.map((item) => item.id)).toEqual([1, 2]);
+    expect(calls[0].blocks.map((item) => item.text)).toEqual(['Two', 'Three']);
     expect(calls[0].context.previous).toEqual([{ source: 'One', target: 'Satu' }]);
     expect(persisted).toHaveLength(1);
     expect(persisted[0].map((row) => row.blockIndex)).toEqual([1, 2]);
@@ -289,10 +289,49 @@ describe('runTranslationJob', () => {
     expect(calls).toHaveLength(1);
   });
 
+  test('a PDF batch that spans pages keeps each page its own translation', async () => {
+    const blocks = [
+      block('page:1', 0, 'Page one first.'),
+      block('page:1', 1, 'Page one second.'),
+      block('page:2', 0, 'Page two first.'),
+      block('page:2', 1, 'Page two second.'),
+    ];
+    const { provider, calls } = fakeProvider((input) => ({
+      blocks: input.blocks.map((item) => ({ id: item.id, text: `ID: ${item.text}` })),
+      terms: [],
+      invalidIds: [],
+      missingIds: [],
+    }));
+    const persisted: Translation[] = [];
+
+    const result = await runTranslationJob(
+      jobInput({
+        blocks,
+        provider,
+        crossHref: true,
+        persist: async (rows) => {
+          persisted.push(...rows);
+        },
+      })
+    );
+
+    // A PDF page restarts its block indexes, so the ids sent with one request
+    // must be unique inside the batch rather than the block's own index.
+    expect(calls).toHaveLength(1);
+    expect(calls[0].blocks.map((item) => item.id)).toEqual([0, 1, 2, 3]);
+    expect(persisted.map((row) => [row.href, row.translatedText])).toEqual([
+      ['page:1', 'ID: Page one first.'],
+      ['page:1', 'ID: Page one second.'],
+      ['page:2', 'ID: Page two first.'],
+      ['page:2', 'ID: Page two second.'],
+    ]);
+    expect(result).toMatchObject({ translated: 4, failed: 0, status: 'done' });
+  });
+
   test('retries a failing batch, then reports the error without losing earlier work', async () => {
     const blocks = [block('a', 0, 'One'), block('b', 5, 'Two')];
     const { provider, calls } = fakeProvider((input) => {
-      if (input.blocks[0]?.id === 5) {
+      if (input.blocks.some((item) => item.text === 'Two')) {
         throw new Error('Server bermasalah');
       }
 
@@ -312,7 +351,7 @@ describe('runTranslationJob', () => {
       })
     );
 
-    expect(calls.map((call) => call.blocks[0]?.id)).toEqual([0, 5, 5, 5]);
+    expect(calls.map((call) => call.blocks[0]?.text)).toEqual(['One', 'Two', 'Two', 'Two']);
     expect(result.status).toBe('error');
     expect(result.message).toBe('Server bermasalah');
     expect(result.translated).toBe(1);
@@ -326,7 +365,7 @@ describe('runTranslationJob', () => {
     const { provider, calls } = fakeProvider((input) => {
       const firstPass = input.blocks.length > 1;
       const textById = (id: number) => {
-        if (id !== 0) {
+        if (input.blocks[id]?.text !== 'Keep <1>this</1>') {
           return 'Baik';
         }
 
@@ -346,7 +385,10 @@ describe('runTranslationJob', () => {
 
     const result = await runTranslationJob(jobInput({ blocks, provider }));
 
-    expect(calls.map((call) => call.blocks.map((item) => item.id))).toEqual([[0, 1], [0]]);
+    expect(calls.map((call) => call.blocks.map((item) => item.text))).toEqual([
+      ['Keep <1>this</1>', 'Fine'],
+      ['Keep <1>this</1>'],
+    ]);
     expect(brokenAnswers).toBe(1);
     expect(result).toEqual({ translated: 2, failed: 0, skipped: 0, status: 'done', message: null });
   }, 20000);
@@ -369,7 +411,7 @@ describe('runTranslationJob', () => {
     const controller = new AbortController();
     const blocks = [block('a', 0, 'One'), block('b', 1, 'Two')];
     const { provider, calls } = fakeProvider((input) => {
-      if (input.blocks[0]?.id === 0) {
+      if (input.blocks[0]?.text === 'One') {
         controller.abort();
       }
 

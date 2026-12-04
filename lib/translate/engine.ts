@@ -1,4 +1,4 @@
-import type { AiProvider, TranslateBatchInput, TranslateBatchOutput } from '@/lib/ai/types';
+import type { AiProvider } from '@/lib/ai/types';
 import { createId } from '@/lib/library/id';
 import type { Translation, TranslationTerm } from '@/lib/library/types';
 import { planBatches, type BlockRef } from '@/lib/translate/batch';
@@ -165,75 +165,66 @@ type BatchOutcome = {
   pairs: { source: string; target: string }[];
 };
 
+/**
+ * One request and its reply, in the request's own id space: an id is the
+ * position of a block inside the array that was sent. A PDF range restarts
+ * block indexes on every page, so `BlockRef.index` is not unique within a
+ * batch and must never be used as the message id.
+ */
+type BatchReply = {
+  textByPosition: Map<number, string>;
+  terms: TranslationTerm[];
+  /** Positions the model dropped or mangled. */
+  failedPositions: Set<number>;
+};
+
 async function translateBatch(
   batch: BlockRef[],
   input: TranslationJobInput,
   terms: Map<string, string>,
   previous: { source: string; target: string }[]
 ): Promise<BatchOutcome> {
-  const output = await withRetries(() => requestBatch(batch, input, terms, previous), input.signal);
+  const first = await withRetries(() => requestBatch(batch, input, terms, previous), input.signal);
 
-  for (const term of output.terms) {
-    if (!terms.has(term.source)) {
-      terms.set(term.source, term.target);
-    }
-  }
+  rememberTerms(terms, first.terms);
+
+  const collected = new Map(first.textByPosition);
+  const reportedTerms = [...first.terms];
 
   // Blocks the model dropped or mangled are asked for once more on their own,
   // where they have the model's whole attention.
-  const retryable = [...output.missingIds, ...output.invalidIds];
-  const retryBlocks = batch.filter((block) => retryable.includes(block.index));
+  const retryPositions = [...first.failedPositions].sort((a, b) => a - b);
 
-  if (retryBlocks.length > 0 && !input.signal.aborted) {
+  if (retryPositions.length > 0 && !input.signal.aborted) {
     await wait(800, input.signal);
 
     if (!input.signal.aborted) {
+      const retryBlocks = retryPositions.map((position) => batch[position]);
       const second = await withRetries(() => requestBatch(retryBlocks, input, terms, previous), input.signal);
 
-      for (const term of second.terms) {
-        if (!terms.has(term.source)) {
-          terms.set(term.source, term.target);
+      rememberTerms(terms, second.terms);
+      reportedTerms.push(...second.terms);
+
+      // The second reply is numbered from zero again, over the retried blocks.
+      for (const [position, text] of second.textByPosition) {
+        const original = retryPositions[position];
+
+        if (original != null) {
+          collected.set(original, text);
         }
       }
-
-      const merged = new Map(output.blocks.map((block) => [block.id, block]));
-
-      for (const block of second.blocks) {
-        merged.set(block.id, block);
-      }
-
-      const stillMissing = new Set<number>([
-        ...second.missingIds,
-        ...second.invalidIds,
-        ...retryBlocks.map((block) => block.index).filter((id) => !merged.has(id)),
-      ]);
-
-      return buildOutcome(batch, [...merged.values()], [...second.terms, ...output.terms], stillMissing, input);
     }
   }
 
-  const failed = new Set<number>([...output.missingIds, ...output.invalidIds]);
-
-  return buildOutcome(batch, output.blocks, output.terms, failed, input);
-}
-
-function buildOutcome(
-  batch: BlockRef[],
-  blocks: TranslateBatchOutput['blocks'],
-  reportedTerms: TranslationTerm[],
-  failedIds: Set<number>,
-  input: TranslationJobInput
-): BatchOutcome {
-  const byId = new Map(blocks.map((block) => [block.id, block.text]));
   const rows: Translation[] = [];
   const pairs: { source: string; target: string }[] = [];
   const now = Date.now();
 
-  for (const ref of batch) {
-    const text = byId.get(ref.index);
+  batch.forEach((ref, position) => {
+    const text = collected.get(position);
 
     if (text == null) {
-      continue;
+      return;
     }
 
     rows.push({
@@ -249,14 +240,23 @@ function buildOutcome(
       createdAt: now,
     });
     pairs.push({ source: ref.text, target: text });
-  }
+  });
 
   return {
     rows,
     terms: reportedTerms,
-    failed: failedIds.size,
+    failed: batch.length - rows.length,
     pairs: pairs.slice(-CONTEXT_PAIRS),
   };
+}
+
+/** The glossary only ever grows; a name translated once keeps its rendering. */
+function rememberTerms(terms: Map<string, string>, reported: TranslationTerm[]): void {
+  for (const term of reported) {
+    if (!terms.has(term.source)) {
+      terms.set(term.source, term.target);
+    }
+  }
 }
 
 async function requestBatch(
@@ -264,10 +264,10 @@ async function requestBatch(
   input: TranslationJobInput,
   terms: Map<string, string>,
   previous: { source: string; target: string }[]
-): Promise<TranslateBatchOutput> {
-  return input.provider.translate(
+): Promise<BatchReply> {
+  const output = await input.provider.translate(
     {
-      blocks: batch.map((block) => ({ id: block.index, text: block.text })),
+      blocks: batch.map((block, position) => ({ id: position, text: block.text })),
       sourceLang: input.sourceLang,
       targetLang: input.targetLang,
       context: {
@@ -280,6 +280,23 @@ async function requestBatch(
     },
     { signal: input.signal }
   );
+
+  const textByPosition = new Map<number, string>();
+  const failedPositions = new Set<number>();
+
+  for (const block of output.blocks) {
+    if (Number.isInteger(block.id) && block.id >= 0 && block.id < batch.length) {
+      textByPosition.set(block.id, block.text);
+    }
+  }
+
+  for (const id of [...output.missingIds, ...output.invalidIds]) {
+    if (id >= 0 && id < batch.length && !textByPosition.has(id)) {
+      failedPositions.add(id);
+    }
+  }
+
+  return { textByPosition, terms: output.terms, failedPositions };
 }
 
 async function withRetries<T>(

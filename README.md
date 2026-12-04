@@ -126,6 +126,52 @@ position notes work as before.
 A PDF page is a rendered image, so there is no text to select there — PDF notes
 remain position notes. The `quote` column is nullable for that reason.
 
+## AI translation (Tahap 4)
+
+The reader can translate what it shows through an AI provider. **Kenari**
+(kenari.id) is the only provider for now; it speaks the OpenAI Chat Completions
+API, so the domain needs nothing but a base URL, a model and a key.
+
+- The API key lives in `expo-secure-store`; it is never written to SQLite and
+  never reaches the WebView. Base URL, model and `reasoning_effort` are ordinary
+  settings in `app_settings`. **Settings → AI provider** saves them and offers
+  *Test koneksi* (a tiny round trip that reports model and latency) and a model
+  list fetched from `/models`.
+- Translating the current section (EPUB) or a range of up to five pages (PDF)
+  is started from the translate entry in the reader's action sheet, or
+  automatically on opening a chapter when that option is on.
+- The runtime extracts the blocks — a paragraph-like element with its inline
+  markup flattened into numbered tags (`He <1>said</1> hi.`) — and the model must
+  return the same tags, balanced and complete. A block that comes back with
+  broken tags or not at all is asked for again on its own, then counted as
+  failed rather than stored.
+- An EPUB is shown as the original, as the translation in place of it, or
+  bilingual with the translation under each paragraph (kept inside table cells
+  and list items rather than replacing them). A PDF page is a picture, so its
+  translation is listed in the panel instead.
+- Every translated block is cached in `translations`, keyed by book, language,
+  `href` (spine href or `page:N`) and block index, together with a hash of the
+  source. A block whose text changed no longer matches its cache and is
+  translated again; the rest are skipped, so a job interrupted mid-book resumes
+  where it stopped. Recurring proper nouns are collected in `translation_terms`
+  and replayed as a glossary in later requests to keep names consistent.
+- Requests carry about 1800 characters of source. A batch never spans two EPUB
+  sections, while consecutive PDF pages may share one so a passage cut by a page
+  break keeps its context. Inside a request a block is addressed by its position:
+  a PDF page restarts its own block indexes, so those are not unique across a
+  range. The engine maps the reply back by position for the same reason.
+
+Destinations:
+
+- `lib/ai/` — the provider contract, Kenari, secure storage, target languages
+- `lib/translate/` — markup encoding, batching, prompts, the job engine and the
+  reader hook (`use-book-translation.ts`)
+- `app/settings/ai-provider.tsx`, `components/reader/translate-dialog.tsx`
+- `bun run test` covers markup, batching, reply parsing and the job engine
+  (retries, cancellation, caching, and a PDF range that spans pages).
+
+---
+
 ## Deploy with EAS
 
 The easiest way to deploy your app is with [Expo Application Services (EAS)](https://expo.dev/eas). `eas.json` defines a `preview` profile that produces an installable APK for testing and a `production` profile with automatic version bumps.

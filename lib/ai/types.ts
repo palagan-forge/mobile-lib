@@ -6,7 +6,14 @@
  */
 export type ProviderId = 'kenari';
 
-/** A passage with its inline markup encoded as numbered tags, e.g. `He <1>said</1> hi.` */
+/**
+ * A passage with its inline markup encoded as numbered tags, e.g. `He <1>said</1> hi.`
+ *
+ * `id` is the caller's own handle for the block: it only has to be unique
+ * inside one request (positions work) and comes back verbatim in the reply.
+ * It is deliberately not the block's index in the book — a PDF page restarts
+ * its indexes, so those repeat across pages.
+ */
 export type EncodedBlock = {
   id: number;
   text: string;
@@ -31,9 +38,9 @@ export type TranslateBatchOutput = {
   blocks: EncodedBlock[];
   /** Recurring proper nouns of this batch and how they were translated. */
   terms: { source: string; target: string }[];
-  /** Block ids whose translation broke the tag rules and were left out. */
+  /** Request ids whose translation broke the tag rules and were left out. */
   invalidIds: number[];
-  /** Block ids the model did not return at all. */
+  /** Request ids the model did not return at all. */
   missingIds: number[];
 };
 
