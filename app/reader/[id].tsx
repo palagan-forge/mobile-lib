@@ -1,4 +1,5 @@
 import { NotesDialog } from '@/components/reader/notes-dialog';
+import { GlossaryDialog } from '@/components/reader/glossary-dialog';
 import { ReaderActionSheet, type ReaderSheetAction } from '@/components/reader/reader-action-sheet';
 import { ReaderFab } from '@/components/reader/reader-fab';
 import { SearchDialog } from '@/components/reader/search-dialog';
@@ -51,6 +52,7 @@ import {
   Menu,
   MoonStarIcon,
   Search,
+  SpellCheck,
   StickyNote,
   SunIcon,
 } from 'lucide-react-native';
@@ -113,7 +115,7 @@ export default function ReaderScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ id: string }>();
   const { theme } = useUniwind();
-  const { books, isLoading, saveProgress, setTotalPages } = useLibrary();
+  const { books, isLoading, saveProgress, setTotalPages, saveTranslationSpan } = useLibrary();
 
   const book = React.useMemo(
     () => books.find((item) => item.id === params.id) ?? null,
@@ -164,7 +166,10 @@ export default function ReaderScreen() {
   const [selectionTranslation, setSelectionTranslation] =
     React.useState<SelectionTranslation | null>(null);
   const [toc, setToc] = React.useState<ReaderTocEntry[]>([]);
+  // EPUB spine hrefs in reading order, used to prefetch the next section.
+  const [spine, setSpine] = React.useState<string[]>([]);
   const [isTocOpen, setIsTocOpen] = React.useState(false);
+  const [isGlossaryOpen, setIsGlossaryOpen] = React.useState(false);
   const [isSearchOpen, setIsSearchOpen] = React.useState(false);
   const [search, setSearch] = React.useState<ActiveSearch | null>(null);
   const [zoomLevel, setZoomLevel] = React.useState(1);
@@ -174,7 +179,7 @@ export default function ReaderScreen() {
   // Stable so the sheet's gesture does not rebuild on every render.
   const closeActions = React.useCallback(() => setIsActionsOpen(false), []);
 
-  const translation = useBookTranslation({ book, format, location, webviewRef });
+  const translation = useBookTranslation({ book, format, location, spine, webviewRef });
 
   const flushProgress = React.useCallback(() => {
     if (saveTimerRef.current) {
@@ -226,7 +231,9 @@ export default function ReaderScreen() {
     setNoteQuote(null);
     setSelectionTranslation(null);
     setToc([]);
+    setSpine([]);
     setIsTocOpen(false);
+    setIsGlossaryOpen(false);
     setIsSearchOpen(false);
     setSearch(null);
     setZoomLevel(1);
@@ -365,6 +372,20 @@ export default function ReaderScreen() {
           break;
         case 'opened':
           setToc(message.toc ?? []);
+          setSpine(message.spine ?? []);
+
+          // The library card turns this into "Terjemahan ~n%" later on.
+          if (bookId) {
+            const span =
+              message.spine && message.spine.length > 0 ? message.spine.length : message.totalPages;
+
+            if (span) {
+              void saveTranslationSpan(bookId, span).catch((error) =>
+                console.warn('Gagal menyimpan jumlah bagian.', error)
+              );
+            }
+          }
+
           if (message.totalPages && bookId) {
             void setTotalPages(bookId, message.totalPages).catch((error) =>
               console.warn('Gagal menyimpan total halaman.', error)
@@ -376,6 +397,14 @@ export default function ReaderScreen() {
             void setTotalPages(bookId, message.total).catch((error) =>
               console.warn('Gagal menyimpan total halaman.', error)
             );
+
+            // For a PDF the location count is its page count; an EPUB's
+            // locations say nothing about how many sections it has.
+            if (format === 'pdf') {
+              void saveTranslationSpan(bookId, message.total).catch((error) =>
+                console.warn('Gagal menyimpan jumlah bagian.', error)
+              );
+            }
           }
           break;
         case 'relocated': {
@@ -413,9 +442,14 @@ export default function ReaderScreen() {
           break;
         case 'error':
           setReaderError(message.message);
+          translation.handleReaderError(message.message);
           break;
         case 'blocks':
           translation.handleBlocksMessage(message);
+          break;
+        case 'bookBlocks':
+        case 'bookBlocksDone':
+          translation.handleBookBlocksMessage(message);
           break;
         case 'searchResults': {
           if (message.query !== searchRequestRef.current) {
@@ -444,7 +478,16 @@ export default function ReaderScreen() {
           break;
       }
     },
-    [bookId, queueProgress, setTotalPages, translation.handleBlocksMessage]
+    [
+      bookId,
+      format,
+      queueProgress,
+      setTotalPages,
+      saveTranslationSpan,
+      translation.handleBlocksMessage,
+      translation.handleBookBlocksMessage,
+      translation.handleReaderError,
+    ]
   );
 
   function handleTranslateSelection() {
@@ -610,15 +653,19 @@ export default function ReaderScreen() {
       key: 'translate',
       label: 'Terjemahan',
       icon: Languages,
-      hint: translation.isTranslating
-        ? translation.progress
-          ? `Menerjemahkan ${translation.progress.done} dari ${translation.progress.total} paragraf...`
-          : 'Sedang menerjemahkan...'
-        : translation.mode === 'bilingual'
-          ? 'Berdampingan dengan teks asli'
-          : translation.mode === 'translated'
-            ? 'Teks terjemahan'
-            : 'Teks asli',
+      hint: translation.preparing
+        ? translation.preparing.total > 0
+          ? `Menyiapkan buku · ${translation.preparing.done} dari ${translation.preparing.total} bagian`
+          : 'Menyiapkan buku...'
+        : translation.isTranslating
+          ? translation.progress
+            ? `Menerjemahkan ${translation.progress.done} dari ${translation.progress.total} paragraf...`
+            : 'Sedang menerjemahkan...'
+          : translation.mode === 'bilingual'
+            ? 'Berdampingan dengan teks asli'
+            : translation.mode === 'translated'
+              ? 'Teks terjemahan'
+              : 'Teks asli',
       badge: translation.isTranslating ? '…' : undefined,
       disabled: !isRendered,
       onPress: () => openFromSheet(() => translation.setPanelOpen(true)),
@@ -637,6 +684,14 @@ export default function ReaderScreen() {
       hint: notes.length > 0 ? `${notes.length} catatan tersimpan` : 'Belum ada catatan',
       disabled: !book,
       onPress: () => openFromSheet(() => setIsNotesOpen(true)),
+    },
+    {
+      key: 'glossary',
+      label: 'Glosarium',
+      icon: SpellCheck,
+      hint: 'Nama karakter & istilah',
+      disabled: !book,
+      onPress: () => openFromSheet(() => setIsGlossaryOpen(true)),
     },
     {
       key: 'theme',
@@ -850,6 +905,12 @@ export default function ReaderScreen() {
             onDelete={handleDeleteNote}
             onJump={handleJumpToNote}
           />
+          <GlossaryDialog
+            open={isGlossaryOpen}
+            onOpenChange={setIsGlossaryOpen}
+            bookId={book.id}
+            targetLang={translation.targetLang}
+          />
           <TocDialog
             open={isTocOpen}
             onOpenChange={setIsTocOpen}
@@ -873,6 +934,8 @@ export default function ReaderScreen() {
             location={location}
             translation={translation}
             onTranslate={(options) => void translation.translate(options)}
+            onTranslateBook={() => void translation.translateBook()}
+            onRetryFailed={() => void translation.retryFailed()}
             onCancel={translation.cancel}
             onModeChange={translation.changeMode}
             onTargetLangChange={translation.changeTargetLang}

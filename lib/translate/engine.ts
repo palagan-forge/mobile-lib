@@ -1,8 +1,11 @@
-import type { AiProvider } from '@/lib/ai/types';
+import { AiProviderError, type AiProvider } from '@/lib/ai/types';
 import { createId } from '@/lib/library/id';
 import type { Translation, TranslationTerm } from '@/lib/library/types';
 import { planBatches, type BlockRef } from '@/lib/translate/batch';
+import { BATCH_MAX_CHARS } from '@/lib/translate/batch';
+import { plainText } from '@/lib/translate/markup';
 import { buildBatchMessages, CONTEXT_PAIRS } from '@/lib/translate/prompt';
+import { splitEncoded } from '@/lib/translate/split';
 
 export type TranslationJobStatus = 'translating' | 'done' | 'error' | 'cancelled';
 
@@ -49,10 +52,16 @@ export type TranslationJobResult = {
   skipped: number;
   status: TranslationJobStatus;
   message: string | null;
+  /** Blocks still without a translation, ready to be retried exactly as they are. */
+  failedBlocks: BlockRef[];
 };
 
 const MAX_ATTEMPTS = 3;
+/** Rate limits get more patience: they are the provider asking us to slow down. */
+const MAX_RATE_LIMIT_ATTEMPTS = 5;
 const RETRY_DELAYS_MS = [1000, 3000];
+/** Never sit on a request for longer than this, whatever the provider asks. */
+const MAX_RETRY_DELAY_MS = 30000;
 
 /**
  * Translates a run of blocks with the provider and caches each batch as soon
@@ -80,17 +89,33 @@ export async function runTranslationJob(input: TranslationJobInput): Promise<Tra
     pending.push(block);
   }
 
-  const batches = planBatches(pending, { crossHref: input.crossHref });
-  // A block larger than one request is never sent (see BLOCK_MAX_CHARS); it
-  // still counts as not translated, so a run cannot claim it covered everything.
-  const planned = batches.reduce((count, batch) => count + batch.length, 0);
+  // A block too big for one request is split at sentence boundaries; its parts
+  // are translated separately and joined back into the block's own row, so a
+  // chapter wrapped in a single paragraph is translated instead of dropped.
+  const works: Work[] = [];
+  const requests: WorkRef[] = [];
+
+  for (const block of pending) {
+    const parts =
+      plainText(block.text).length > BATCH_MAX_CHARS
+        ? splitEncoded(block.text, BATCH_MAX_CHARS)
+        : [block.text];
+    const workId = works.length;
+
+    works.push({ ref: block, texts: parts.map(() => null), done: false });
+    parts.forEach((text, part) => {
+      requests.push({ ...block, text, workId, part });
+    });
+  }
+
+  const batches = planBatches(requests, { crossHref: input.crossHref }) as WorkRef[][];
   const progress: TranslationJobProgress = {
     status: 'translating',
     batchIndex: 0,
     batchCount: batches.length,
     done: 0,
-    total: pending.length,
-    failed: pending.length - planned,
+    total: works.length,
+    failed: 0,
     message: null,
   };
 
@@ -98,8 +123,17 @@ export async function runTranslationJob(input: TranslationJobInput): Promise<Tra
 
   if (batches.length === 0) {
     progress.status = 'done';
+    progress.failed = works.length;
     report();
-    return { translated: 0, failed: progress.failed, skipped, status: 'done', message: null };
+
+    return {
+      translated: 0,
+      failed: works.length,
+      skipped,
+      status: 'done',
+      message: null,
+      failedBlocks: works.map((work) => work.ref),
+    };
   }
 
   let previous = initialContext(input.blocks, pending, cachedByKey);
@@ -119,30 +153,48 @@ export async function runTranslationJob(input: TranslationJobInput): Promise<Tra
       report();
       const batch = batches[i];
       const outcome = await translateBatch(batch, input, terms, previous);
+      const completed: Translation[] = [];
 
-      if (outcome.rows.length > 0) {
-        await input.persist(outcome.rows);
-        input.onBatch?.(outcome.rows);
+      for (const item of outcome.items) {
+        const work = works[item.ref.workId];
+
+        if (!work || work.done) {
+          continue;
+        }
+
+        work.texts[item.ref.part] = item.text.trim() || null;
+
+        // Only a block with every part in hand is stored: a half paragraph is
+        // worse than an untranslated one.
+        if (work.texts.every((text) => text != null)) {
+          work.done = true;
+          completed.push(buildRow(input, work.ref, work.texts.join(' ').trim()));
+        }
+      }
+
+      if (completed.length > 0) {
+        await input.persist(completed);
+        input.onBatch?.(completed);
+        progress.done += completed.length;
       }
 
       if (outcome.terms.length > 0) {
         await input.persistTerms?.(outcome.terms);
       }
 
-      progress.done += outcome.rows.length;
-      progress.failed += outcome.failed;
       previous = outcome.pairs;
       report();
     }
   } catch (error) {
-    if (input.signal.aborted) {
-      progress.status = 'cancelled';
-      progress.message = 'Dibatalkan.';
-    } else {
-      progress.status = 'error';
-      progress.message = error instanceof Error ? error.message : String(error);
-    }
+    const failedWorks = works.filter((work) => !work.done);
 
+    progress.failed = failedWorks.length;
+    progress.status = input.signal.aborted ? 'cancelled' : 'error';
+    progress.message = input.signal.aborted
+      ? 'Dibatalkan.'
+      : error instanceof Error
+        ? error.message
+        : String(error);
     report();
 
     return {
@@ -151,20 +203,60 @@ export async function runTranslationJob(input: TranslationJobInput): Promise<Tra
       skipped,
       status: progress.status,
       message: progress.message,
+      failedBlocks: failedWorks.map((work) => work.ref),
     };
   }
 
+  const failedWorks = works.filter((work) => !work.done);
+
   progress.status = 'done';
+  progress.failed = failedWorks.length;
   progress.batchIndex = batches.length;
   report();
 
-  return { translated: progress.done, failed: progress.failed, skipped, status: 'done', message: null };
+  return {
+    translated: progress.done,
+    failed: progress.failed,
+    skipped,
+    status: 'done',
+    message: null,
+    failedBlocks: failedWorks.map((work) => work.ref),
+  };
+}
+
+/** A block, or one part of a block that had to be split to fit a request. */
+type WorkRef = BlockRef & {
+  /** Index into `works`, so parts find the block they belong to. */
+  workId: number;
+  part: number;
+};
+
+type Work = {
+  /** The block as the reader extracted it; this is what gets stored. */
+  ref: BlockRef;
+  /** Translated parts, in order; null until a part comes back. */
+  texts: (string | null)[];
+  done: boolean;
+};
+
+function buildRow(input: TranslationJobInput, ref: BlockRef, translated: string): Translation {
+  return {
+    id: createId('tr'),
+    bookId: input.bookId,
+    targetLang: input.targetLang,
+    href: ref.href,
+    blockIndex: ref.index,
+    sourceHash: ref.hash,
+    sourceText: ref.text,
+    translatedText: translated,
+    model: input.model,
+    createdAt: Date.now(),
+  };
 }
 
 type BatchOutcome = {
-  rows: Translation[];
+  items: { ref: WorkRef; text: string }[];
   terms: TranslationTerm[];
-  failed: number;
   pairs: { source: string; target: string }[];
 };
 
@@ -182,7 +274,7 @@ type BatchReply = {
 };
 
 async function translateBatch(
-  batch: BlockRef[],
+  batch: WorkRef[],
   input: TranslationJobInput,
   terms: Map<string, string>,
   previous: { source: string; target: string }[]
@@ -203,7 +295,10 @@ async function translateBatch(
 
     if (!input.signal.aborted) {
       const retryBlocks = retryPositions.map((position) => batch[position]);
-      const second = await withRetries(() => requestBatch(retryBlocks, input, terms, previous), input.signal);
+      const second = await withRetries(
+        () => requestBatch(retryBlocks, input, terms, previous),
+        input.signal
+      );
 
       rememberTerms(terms, second.terms);
       reportedTerms.push(...second.terms);
@@ -219,9 +314,8 @@ async function translateBatch(
     }
   }
 
-  const rows: Translation[] = [];
+  const items: { ref: WorkRef; text: string }[] = [];
   const pairs: { source: string; target: string }[] = [];
-  const now = Date.now();
 
   batch.forEach((ref, position) => {
     const text = collected.get(position);
@@ -230,25 +324,13 @@ async function translateBatch(
       return;
     }
 
-    rows.push({
-      id: createId('tr'),
-      bookId: input.bookId,
-      targetLang: input.targetLang,
-      href: ref.href,
-      blockIndex: ref.index,
-      sourceHash: ref.hash,
-      sourceText: ref.text,
-      translatedText: text,
-      model: input.model,
-      createdAt: now,
-    });
+    items.push({ ref, text });
     pairs.push({ source: ref.text, target: text });
   });
 
   return {
-    rows,
+    items,
     terms: reportedTerms,
-    failed: batch.length - rows.length,
     pairs: pairs.slice(-CONTEXT_PAIRS),
   };
 }
@@ -276,9 +358,7 @@ async function requestBatch(
       context: {
         bookTitle: input.bookTitle,
         previous,
-        terms: [...terms.entries()]
-          .slice(0, 60)
-          .map(([source, target]) => ({ source, target })),
+        terms: [...terms.entries()].slice(0, 60).map(([source, target]) => ({ source, target })),
       },
     },
     { signal: input.signal }
@@ -302,13 +382,10 @@ async function requestBatch(
   return { textByPosition, terms: output.terms, failedPositions };
 }
 
-async function withRetries<T>(
-  run: () => Promise<T>,
-  signal: AbortSignal
-): Promise<T> {
+async function withRetries<T>(run: () => Promise<T>, signal: AbortSignal): Promise<T> {
   let lastError: unknown;
 
-  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+  for (let attempt = 0; ; attempt++) {
     throwIfAborted(signal);
 
     try {
@@ -316,11 +393,18 @@ async function withRetries<T>(
     } catch (error) {
       lastError = error;
 
-      if (signal.aborted || attempt === MAX_ATTEMPTS - 1) {
+      const rateLimited = error instanceof AiProviderError && error.status === 429;
+      const maxAttempts = rateLimited ? MAX_RATE_LIMIT_ATTEMPTS : MAX_ATTEMPTS;
+
+      if (signal.aborted || attempt >= maxAttempts - 1) {
         throw error;
       }
 
-      await wait(RETRY_DELAYS_MS[attempt] ?? 3000, signal);
+      // A 429 that names how long to wait is obeyed instead of guessing.
+      const hinted = error instanceof AiProviderError ? error.retryAfterMs : null;
+      const delay = Math.min(hinted ?? RETRY_DELAYS_MS[attempt] ?? 8000, MAX_RETRY_DELAY_MS);
+
+      await wait(delay, signal);
     }
   }
 
@@ -342,7 +426,9 @@ function initialContext(
     return [];
   }
 
-  const start = blocks.findIndex((block) => block.href === first.href && block.index === first.index);
+  const start = blocks.findIndex(
+    (block) => block.href === first.href && block.index === first.index
+  );
 
   if (start <= 0) {
     return [];

@@ -144,8 +144,14 @@ API, so the domain needs nothing but a base URL, a model and a key.
   markup flattened into numbered tags (`He <1>said</1> hi.`) — and the model must
   return the same tags, balanced and complete. A block that comes back with
   broken tags or not at all is asked for again on its own, then counted as
-  failed rather than stored. A paragraph longer than 12 000 characters is never
-  sent — it would crowd the request on its own — and is reported as failed too.
+  failed rather than stored. A paragraph larger than one request is split at
+  sentence boundaries (tags open at the cut are closed and re-opened), and the
+  translated parts are joined back into that block's own row, so a whole
+  chapter wrapped in a single paragraph still gets translated.
+- A rate limit is not a dead end: the engine waits as long as `Retry-After`
+  asks (up to 30 s) and gives a 429 more attempts than an ordinary failure.
+  Whatever still fails stays on hand, and the panel offers **Coba lagi yang
+  gagal** — it re-runs only those blocks instead of the whole section.
 - An EPUB is shown as the original, as the translation in place of it, or
   bilingual with the translation under each paragraph (kept inside table cells
   and list items rather than replacing them). A PDF page is a picture, so its
@@ -161,15 +167,36 @@ API, so the domain needs nothing but a base URL, a model and a key.
   break keeps its context. Inside a request a block is addressed by its position:
   a PDF page restarts its own block indexes, so those are not unique across a
   range. The engine maps the reply back by position for the same reason.
+- **Terjemahkan seluruh buku** prepares every block first: the runtime walks the
+  EPUB spine (or every PDF page range) and streams the sections back, and only
+  then does the app-wide job start. Once prepared it no longer needs the
+  WebView, so leaving the reader — even opening another book — does not stop it;
+  quitting the app does, and the cache resumes on the blocks still missing. The
+  job is one at a time (`lib/translate/queue.ts`).
+- While reading, the next section is prefetched once the current one finishes,
+  so moving on does not wait for a request.
+- The glossary (`translation_terms`) is folded into every request, and can be
+  read and edited under **Glosarium** in the reader's action sheet. It is kept
+  per book and language; an edit changes what gets translated next, not what is
+  already stored.
+- Before a run the panel says what is left — paragraphs, characters and the
+  number of requests — and names the model behind the cached rows, so switching
+  the model (and paying for a re-translation) is a visible choice.
+- The library card shows `Terjemahan ~n%` once the reader has reported the
+  book's section count (`books.translation_span`) and some sections hold cached
+  rows. Counts are refreshed when the library screen regains focus.
 
 Destinations:
 
 - `lib/ai/` — the provider contract, Kenari, secure storage, target languages
-- `lib/translate/` — markup encoding, batching, prompts, the job engine and the
-  reader hook (`use-book-translation.ts`)
-- `app/settings/ai-provider.tsx`, `components/reader/translate-dialog.tsx`
-- `bun run test` covers markup, batching, reply parsing and the job engine
-  (retries, cancellation, caching, and a PDF range that spans pages).
+- `lib/translate/` — markup encoding, batching, prompts, oversized-block
+  splitting (`split.ts`), the job engine, the app-wide queue and the reader hook
+  (`use-book-translation.ts`)
+- `app/settings/ai-provider.tsx`, `components/reader/translate-dialog.tsx`,
+  `components/reader/glossary-dialog.tsx`
+- `bun run test` covers markup, batching, reply parsing, splitting, the job
+  engine (retries, rate limits, cancellation, caching, and a PDF range that
+  spans pages) and the queue.
 
 ---
 

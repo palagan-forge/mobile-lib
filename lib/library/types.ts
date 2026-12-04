@@ -33,6 +33,10 @@ export type Book = {
   thumbnailUri: string | null;
   thumbnailSource: ThumbnailSource;
   translationMode: TranslationMode;
+  /** Sections (EPUB) or pages (PDF) in the book, once the reader has seen them. */
+  translationSpan: number | null;
+  /** Sections that already hold at least one cached translation, any language. */
+  translatedSections: number;
   createdAt: number;
   lastOpenedAt: number;
 };
@@ -52,6 +56,8 @@ export type BookRow = {
   thumbnail_uri: string | null;
   thumbnail_source: string;
   translation_mode: string;
+  translation_span: number | null;
+  translated_sections: number | null;
   created_at: number;
   last_opened_at: number;
 };

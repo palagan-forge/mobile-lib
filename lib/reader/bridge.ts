@@ -111,6 +111,21 @@ export function jsExtractBlocks(range?: ReaderPageRange): string {
   return statement(`window.Reader.extractBlocks(${literal(range ?? null)})`);
 }
 
+/** Blocks of a section that is not on screen, to translate ahead of reading. */
+export function jsExtractBlocksForHref(href: string): string {
+  return statement(`window.Reader.extractBlocksForHref(${literal(href)})`);
+}
+
+/** Walks the whole book; parts arrive as `bookBlocks`, then `bookBlocksDone`. */
+export function jsExtractBookBlocks(): string {
+  return statement('window.Reader.extractBookBlocks()');
+}
+
+/** Stops a whole-book extraction that is under way. */
+export function jsCancelExtract(): string {
+  return statement('window.Reader.cancelExtract()');
+}
+
 /**
  * Shows cached translations in the EPUB on screen: `mode` is how they read
  * (in place, appended under the original, or not at all) and `rows` are the

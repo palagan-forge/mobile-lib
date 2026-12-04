@@ -44,23 +44,39 @@ function toBook(row: BookRow): Book {
     thumbnailUri: row.thumbnail_uri,
     thumbnailSource: toThumbnailSource(row.thumbnail_source),
     translationMode: toTranslationMode(row.translation_mode),
+    translationSpan: row.translation_span ?? null,
+    translatedSections: row.translated_sections ?? 0,
     createdAt: row.created_at,
     lastOpenedAt: row.last_opened_at,
   };
 }
 
+/** Every book with the number of sections that already have cached rows. */
+const SELECT_BOOKS = `
+  SELECT books.*,
+         (SELECT COUNT(DISTINCT href) FROM translations
+          WHERE translations.book_id = books.id) AS translated_sections
+  FROM books`;
+
 export async function listBooks(): Promise<Book[]> {
   const database = await getDatabase();
-  const rows = await database.getAllAsync<BookRow>('SELECT * FROM books ORDER BY created_at DESC;');
+  const rows = await database.getAllAsync<BookRow>(`${SELECT_BOOKS} ORDER BY created_at DESC;`);
 
   return rows.map(toBook);
 }
 
 export async function getBookById(id: string): Promise<Book | null> {
   const database = await getDatabase();
-  const row = await database.getFirstAsync<BookRow>('SELECT * FROM books WHERE id = ?;', id);
+  const row = await database.getFirstAsync<BookRow>(`${SELECT_BOOKS} WHERE books.id = ?;`, id);
 
   return row ? toBook(row) : null;
+}
+
+/** Remembers how many sections the book has, so library progress has a base. */
+export async function setTranslationSpan(bookId: string, span: number): Promise<void> {
+  const database = await getDatabase();
+
+  await database.runAsync('UPDATE books SET translation_span = ? WHERE id = ?;', span, bookId);
 }
 
 export async function listGenres(): Promise<string[]> {
@@ -101,7 +117,11 @@ export async function insertBook(book: Book): Promise<void> {
 
 export async function updateBookReadingMode(id: string, mode: ReadingMode): Promise<void> {
   const database = await getDatabase();
-  const result = await database.runAsync('UPDATE books SET reading_mode = ? WHERE id = ?;', mode, id);
+  const result = await database.runAsync(
+    'UPDATE books SET reading_mode = ? WHERE id = ?;',
+    mode,
+    id
+  );
 
   if (result.changes === 0) {
     throw new Error('Buku tidak ditemukan.');

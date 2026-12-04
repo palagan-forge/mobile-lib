@@ -58,7 +58,10 @@ export interface AiProvider {
   readonly id: ProviderId;
   readonly label: string;
   /** Translates a batch of encoded blocks; rejects with a reader-facing message. */
-  translate(input: TranslateBatchInput, options?: { signal?: AbortSignal }): Promise<TranslateBatchOutput>;
+  translate(
+    input: TranslateBatchInput,
+    options?: { signal?: AbortSignal }
+  ): Promise<TranslateBatchOutput>;
   /** Translates one plain passage (a selection); no markup, no caching here. */
   translateText(
     text: string,
@@ -75,10 +78,13 @@ export interface AiProvider {
 /** Thrown by provider modules with a message meant for the reader. */
 export class AiProviderError extends Error {
   readonly status: number | null;
+  /** The provider asked to wait this long before trying again (rate limits). */
+  readonly retryAfterMs: number | null;
 
-  constructor(message: string, status: number | null = null) {
+  constructor(message: string, status: number | null = null, retryAfterMs: number | null = null) {
     super(message);
     this.name = 'AiProviderError';
     this.status = status;
+    this.retryAfterMs = retryAfterMs;
   }
 }

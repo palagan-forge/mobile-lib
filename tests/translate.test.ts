@@ -1,5 +1,10 @@
 import { describe, expect, test } from 'bun:test';
-import type { AiProvider, TranslateBatchInput, TranslateBatchOutput } from '@/lib/ai/types';
+import {
+  AiProviderError,
+  type AiProvider,
+  type TranslateBatchInput,
+  type TranslateBatchOutput,
+} from '@/lib/ai/types';
 import type { Translation } from '@/lib/library/types';
 import { planBatches, type BlockRef } from '@/lib/translate/batch';
 import { runTranslationJob } from '@/lib/translate/engine';
@@ -57,11 +62,9 @@ describe('planBatches', () => {
 
     const batches = planBatches(blocks, { maxChars: 1200 });
 
-    expect(batches.map((batch) => batch.map((item) => `${item.href}${item.index}`).join(','))).toEqual([
-      'a0,a1',
-      'a2,a3',
-      'b0',
-    ]);
+    expect(
+      batches.map((batch) => batch.map((item) => `${item.href}${item.index}`).join(','))
+    ).toEqual(['a0,a1', 'a2,a3', 'b0']);
   });
 
   test('crossHref lets PDF pages share a request', () => {
@@ -72,7 +75,11 @@ describe('planBatches', () => {
   });
 
   test('skips empty and oversized blocks', () => {
-    const blocks = [block('a', 0, '<1></1>'), block('a', 1, 'z'.repeat(13000)), block('a', 2, 'ok')];
+    const blocks = [
+      block('a', 0, '<1></1>'),
+      block('a', 1, 'z'.repeat(13000)),
+      block('a', 2, 'ok'),
+    ];
     const batches = planBatches(blocks);
 
     expect(batches).toHaveLength(1);
@@ -119,7 +126,12 @@ describe('parseBatchResponse', () => {
   test('tolerates code fences and separates invalid from missing', () => {
     const reply =
       '```json\n' +
-      JSON.stringify({ blocks: [{ id: 1, text: 'Halo dunia' }, { id: 2, text: 'Kedua' }] }) +
+      JSON.stringify({
+        blocks: [
+          { id: 1, text: 'Halo dunia' },
+          { id: 2, text: 'Kedua' },
+        ],
+      }) +
       '\n```';
     const parsed = parseBatchResponse(reply, source);
 
@@ -135,7 +147,12 @@ describe('parseBatchResponse', () => {
 
   test('duplicate ids keep the first answer', () => {
     const parsed = parseBatchResponse(
-      JSON.stringify({ blocks: [{ id: 2, text: 'Kedua' }, { id: 2, text: 'Lain' }] }),
+      JSON.stringify({
+        blocks: [
+          { id: 2, text: 'Kedua' },
+          { id: 2, text: 'Lain' },
+        ],
+      }),
       source
     );
 
@@ -266,7 +283,14 @@ describe('runTranslationJob', () => {
       })
     );
 
-    expect(result).toEqual({ translated: 2, failed: 0, skipped: 1, status: 'done', message: null });
+    expect(result).toEqual({
+      translated: 2,
+      failed: 0,
+      skipped: 1,
+      status: 'done',
+      message: null,
+      failedBlocks: [],
+    });
     expect(calls).toHaveLength(1);
     expect(calls[0].blocks.map((item) => item.text)).toEqual(['Two', 'Three']);
     expect(calls[0].context.previous).toEqual([{ source: 'One', target: 'Satu' }]);
@@ -328,22 +352,45 @@ describe('runTranslationJob', () => {
     expect(result).toMatchObject({ translated: 4, failed: 0, status: 'done' });
   });
 
-  test('counts a block too big to send as failed instead of losing it', async () => {
-    const blocks = [block('a', 0, 'ok'), block('a', 1, 'z'.repeat(13000))];
-    const { provider } = fakeProvider(echoAll);
+  test('splits a block too big for one request and joins its parts', async () => {
+    const big = 'Kalimat pendek. '.repeat(1000); // ~16k characters
+    const blocks = [block('a', 0, 'ok'), block('a', 1, big)];
+    // Echo the source back, so the joined row can be compared with the source.
+    const { provider, calls } = fakeProvider((input) => ({
+      blocks: input.blocks.map((item) => ({ id: item.id, text: item.text })),
+      terms: [],
+      invalidIds: [],
+      missingIds: [],
+    }));
+    const persisted: Translation[] = [];
 
-    const result = await runTranslationJob(jobInput({ blocks, provider }));
+    const result = await runTranslationJob(
+      jobInput({
+        blocks,
+        provider,
+        persist: async (rows) => {
+          persisted.push(...rows);
+        },
+      })
+    );
 
-    expect(result).toMatchObject({ translated: 1, failed: 1, status: 'done' });
+    // Two blocks, one of them sent as several requests and stored as one row.
+    expect(result).toMatchObject({ translated: 2, failed: 0, status: 'done' });
+    expect(calls.length).toBeGreaterThan(1);
+    expect(persisted.map((row) => row.blockIndex)).toEqual([0, 1]);
+    expect(persisted[1]?.translatedText.length).toBeGreaterThan(big.length - 10);
+    expect(persisted[1]?.translatedText.startsWith('Kalimat pendek.')).toBe(true);
+    expect(persisted[1]?.sourceText).toBe(big);
   });
 
-  test('reports a run of only oversized blocks as failed', async () => {
+  test('a run of only oversized blocks is translated, not failed', async () => {
     const blocks = [block('a', 0, 'z'.repeat(13000))];
     const { provider } = fakeProvider(echoAll);
 
     const result = await runTranslationJob(jobInput({ blocks, provider }));
 
-    expect(result).toMatchObject({ translated: 0, failed: 1, status: 'done' });
+    expect(result).toMatchObject({ translated: 1, failed: 0, status: 'done' });
+    expect(result.failedBlocks).toEqual([]);
   });
 
   test('retries a failing batch, then reports the error without losing earlier work', async () => {
@@ -377,6 +424,25 @@ describe('runTranslationJob', () => {
     expect(statuses[statuses.length - 1]).toBe('error');
   }, 20000);
 
+  test('obeys the wait a rate limit asks for, then succeeds', async () => {
+    const blocks = [block('a', 0, 'One')];
+    let attempts = 0;
+    const { provider } = fakeProvider((input) => {
+      attempts += 1;
+
+      if (attempts === 1) {
+        throw new AiProviderError('Terlalu banyak permintaan.', 429, 10);
+      }
+
+      return echoAll(input);
+    });
+
+    const result = await runTranslationJob(jobInput({ blocks, provider }));
+
+    expect(attempts).toBe(2);
+    expect(result).toMatchObject({ translated: 1, failed: 0, status: 'done' });
+  });
+
   test('asks again for blocks that came back with broken tags', async () => {
     const blocks = [block('a', 0, 'Keep <1>this</1>'), block('a', 1, 'Fine')];
     let brokenAnswers = 0;
@@ -396,7 +462,9 @@ describe('runTranslationJob', () => {
       };
 
       return parseBatchResponse(
-        JSON.stringify({ blocks: input.blocks.map((item) => ({ id: item.id, text: textById(item.id) })) }),
+        JSON.stringify({
+          blocks: input.blocks.map((item) => ({ id: item.id, text: textById(item.id) })),
+        }),
         input.blocks
       );
     });
@@ -408,7 +476,14 @@ describe('runTranslationJob', () => {
       ['Keep <1>this</1>'],
     ]);
     expect(brokenAnswers).toBe(1);
-    expect(result).toEqual({ translated: 2, failed: 0, skipped: 0, status: 'done', message: null });
+    expect(result).toEqual({
+      translated: 2,
+      failed: 0,
+      skipped: 0,
+      status: 'done',
+      message: null,
+      failedBlocks: [],
+    });
   }, 20000);
 
   test('counts blocks that stay broken as failed', async () => {
@@ -436,7 +511,9 @@ describe('runTranslationJob', () => {
       return echoAll(input);
     });
 
-    const result = await runTranslationJob(jobInput({ blocks, provider, signal: controller.signal }));
+    const result = await runTranslationJob(
+      jobInput({ blocks, provider, signal: controller.signal })
+    );
 
     expect(result.status).toBe('cancelled');
     expect(result.translated).toBe(1);

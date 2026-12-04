@@ -28,6 +28,8 @@ export async function importDocument(asset: DocumentPickerAsset): Promise<Book> 
     totalPages: null,
     readingMode: 'paged',
     translationMode: 'original',
+    translationSpan: null,
+    translatedSections: 0,
     thumbnailUri: null,
     thumbnailSource: 'auto',
     createdAt: now,

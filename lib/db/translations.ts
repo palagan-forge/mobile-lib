@@ -51,6 +51,24 @@ export async function listTranslationsForBook(
   return rows.map(toTranslation);
 }
 
+/** The model that produced the most recent cached row, so the panel can name it. */
+export async function latestTranslationModel(
+  bookId: string,
+  targetLang: string
+): Promise<string | null> {
+  const database = await getDatabase();
+  const row = await database.getFirstAsync<{ model: string }>(
+    `SELECT model FROM translations
+     WHERE book_id = ? AND target_lang = ?
+     ORDER BY created_at DESC
+     LIMIT 1;`,
+    bookId,
+    targetLang
+  );
+
+  return row?.model ?? null;
+}
+
 /** How many blocks each href of the book has cached, so coverage can be shown. */
 export async function countTranslationsByHref(
   bookId: string,
@@ -155,4 +173,19 @@ export async function upsertTerms(
       );
     }
   });
+}
+
+/** Drops one glossary entry, so the model is free to render the name again. */
+export async function deleteTerm(
+  bookId: string,
+  targetLang: string,
+  source: string
+): Promise<void> {
+  const database = await getDatabase();
+  await database.runAsync(
+    'DELETE FROM translation_terms WHERE book_id = ? AND target_lang = ? AND source = ?;',
+    bookId,
+    targetLang,
+    source
+  );
 }

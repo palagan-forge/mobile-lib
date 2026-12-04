@@ -92,6 +92,8 @@ export type ReaderMessage =
       /** Flattened outline; empty for a book without one. */
       toc: ReaderTocEntry[];
       totalPages: number | null;
+      /** EPUB: spine hrefs in reading order, for prefetching ahead. */
+      spine?: string[];
     }
   | { type: 'locationsReady'; total: number }
   | { type: 'rendered' }
@@ -102,4 +104,7 @@ export type ReaderMessage =
   | { type: 'selection'; text: string; cfi: string | null }
   | { type: 'searchResults'; query: string; results: ReaderSearchResult[]; done: boolean }
   | { type: 'zoom'; level: number }
-  | { type: 'blocks'; href: string | null; blocks: ReaderBlock[] };
+  | { type: 'blocks'; href: string | null; blocks: ReaderBlock[] }
+  /** One part of a whole-book extraction; `index`/`total` count the parts. */
+  | { type: 'bookBlocks'; href: string; blocks: ReaderBlock[]; index: number; total: number }
+  | { type: 'bookBlocksDone'; blocks: number; sections: number; cancelled: boolean };

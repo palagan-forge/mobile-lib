@@ -9,6 +9,7 @@ import {
   listBooks,
   listGenres,
   markBookOpened,
+  setTranslationSpan,
   updateBookGenre,
   updateBookReadingMode,
   updateBookThumbnail,
@@ -56,6 +57,8 @@ type LibraryContextValue = {
   setTotalPages: (id: string, totalPages: number) => Promise<void>;
   changeReadingMode: (id: string, mode: ReadingMode) => Promise<void>;
   changeTranslationMode: (id: string, mode: TranslationMode) => Promise<void>;
+  /** Stores the book's section count the first time the reader reports it. */
+  saveTranslationSpan: (id: string, span: number) => Promise<void>;
   setCustomThumbnail: (id: string, asset: ThumbnailAsset) => Promise<void>;
   resetThumbnail: (id: string) => Promise<void>;
   requestThumbnail: (id: string) => void;
@@ -412,6 +415,17 @@ export function LibraryProvider({ children }: React.PropsWithChildren) {
     );
   }, []);
 
+  const saveTranslationSpan = React.useCallback(async (id: string, span: number) => {
+    if (span <= 0) {
+      return;
+    }
+
+    await setTranslationSpan(id, span);
+    setBooks((current) =>
+      current.map((book) => (book.id === id ? { ...book, translationSpan: span } : book))
+    );
+  }, []);
+
   const setCustomThumbnail = React.useCallback(
     async (id: string, asset: ThumbnailAsset) => {
       const book = books.find((item) => item.id === id) ?? (await getBookById(id));
@@ -524,6 +538,7 @@ export function LibraryProvider({ children }: React.PropsWithChildren) {
       setTotalPages,
       changeReadingMode,
       changeTranslationMode,
+      saveTranslationSpan,
       setCustomThumbnail,
       resetThumbnail,
       requestThumbnail,
@@ -546,6 +561,7 @@ export function LibraryProvider({ children }: React.PropsWithChildren) {
       setTotalPages,
       changeReadingMode,
       changeTranslationMode,
+      saveTranslationSpan,
       setCustomThumbnail,
       resetThumbnail,
       requestThumbnail,

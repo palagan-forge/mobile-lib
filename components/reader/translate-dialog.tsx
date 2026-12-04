@@ -15,7 +15,15 @@ import type { BookFormat, ReaderBlock, ReaderLocation } from '@/lib/reader/types
 import { plainText } from '@/lib/translate/markup';
 import { PDF_RANGE_MAX, type BookTranslation } from '@/lib/translate/use-book-translation';
 import { useRouter } from 'expo-router';
-import { AlertCircle, CheckCircle2, Languages, RefreshCw, Settings, Square } from 'lucide-react-native';
+import {
+  AlertCircle,
+  BookOpen,
+  CheckCircle2,
+  Languages,
+  RefreshCw,
+  Settings,
+  Square,
+} from 'lucide-react-native';
 import * as React from 'react';
 import { ActivityIndicator, Pressable, ScrollView, View } from 'react-native';
 
@@ -27,6 +35,11 @@ const MODE_OPTIONS: { value: TranslationMode; label: string }[] = [
 
 const PAGE_SPANS = [1, 2, 3, 5];
 
+/** 12400 → "12.400", without depending on Intl being available. */
+function groupThousands(value: number): string {
+  return String(Math.round(value)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+}
+
 type PdfRow = { block: ReaderBlock; row: Translation };
 
 type TranslateDialogProps = {
@@ -36,6 +49,10 @@ type TranslateDialogProps = {
   location: ReaderLocation | null;
   translation: BookTranslation;
   onTranslate: (options?: { force?: boolean }) => void;
+  /** Prepares every block of the book and starts the whole-book job. */
+  onTranslateBook: () => void;
+  /** Retries only the blocks the last job could not translate. */
+  onRetryFailed: () => void;
   onCancel: () => void;
   onModeChange: (mode: TranslationMode) => void;
   onTargetLangChange: (code: string) => Promise<void>;
@@ -54,22 +71,33 @@ export function TranslateDialog({
   location,
   translation,
   onTranslate,
+  onTranslateBook,
+  onRetryFailed,
   onCancel,
   onModeChange,
   onTargetLangChange,
   onPageSpanChange,
 }: TranslateDialogProps) {
   const router = useRouter();
-  const { progress, blocks, rowsByHref, notice, isTranslating, translatedCount } = translation;
+  const { progress, blocks, rowsByHref, notice, isTranslating, translatedCount, preparing } =
+    translation;
+  const { estimate, activeModel, cachedModel, failedBlocks } = translation;
   const isPdf = format === 'pdf';
   const total = blocks.length;
   const isComplete = total > 0 && translatedCount >= total;
   const page = location?.page ?? null;
   const from = page ?? 1;
-  const to = Math.min(location?.totalPages && location.totalPages > 0 ? location.totalPages : from + translation.pageSpan - 1, from + Math.min(translation.pageSpan, PDF_RANGE_MAX) - 1);
+  const to = Math.min(
+    location?.totalPages && location.totalPages > 0
+      ? location.totalPages
+      : from + translation.pageSpan - 1,
+    from + Math.min(translation.pageSpan, PDF_RANGE_MAX) - 1
+  );
 
   function describeTarget() {
-    return isPdf ? `Terjemahkan halaman ${from === to ? from : `${from}–${to}`}` : 'Terjemahkan bagian ini';
+    return isPdf
+      ? `Terjemahkan halaman ${from === to ? from : `${from}–${to}`}`
+      : 'Terjemahkan bagian ini';
   }
 
   const actionLabel = isTranslating
@@ -78,7 +106,10 @@ export function TranslateDialog({
       ? 'Lanjutkan terjemahan'
       : describeTarget();
 
-  const percent = progress && progress.total > 0 ? Math.min(100, Math.round((progress.done / progress.total) * 100)) : 0;
+  const percent =
+    progress && progress.total > 0
+      ? Math.min(100, Math.round((progress.done / progress.total) * 100))
+      : 0;
 
   const pdfRows = React.useMemo<PdfRow[]>(() => {
     const listed: PdfRow[] = [];
@@ -117,7 +148,7 @@ export function TranslateDialog({
               </View>
               <Pressable
                 onPress={() => router.push('/settings/ai-provider')}
-                className="active:opacity-70 flex-row items-center gap-1 self-start"
+                className="flex-row items-center gap-1 self-start active:opacity-70"
                 accessibilityRole="button"
                 accessibilityLabel="Buka pengaturan AI provider">
                 <Icon as={Settings} className="text-primary size-3.5" />
@@ -127,8 +158,13 @@ export function TranslateDialog({
           ) : null}
 
           <View className="gap-1.5">
-            <Text className="text-muted-foreground text-xs font-medium tracking-wide uppercase">Bahasa tujuan</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, paddingRight: 16 }}>
+            <Text className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+              Bahasa tujuan
+            </Text>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={{ gap: 6, paddingRight: 16 }}>
               {TARGET_LANGUAGES.map((language) => (
                 <Chip
                   key={language.code}
@@ -143,7 +179,9 @@ export function TranslateDialog({
           {isPdf ? (
             (location?.totalPages ?? 0) > 1 ? (
               <View className="gap-1.5">
-                <Text className="text-muted-foreground text-xs font-medium tracking-wide uppercase">Jangkauan</Text>
+                <Text className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+                  Jangkauan
+                </Text>
                 <View className="flex-row flex-wrap gap-2">
                   {PAGE_SPANS.map((span) => (
                     <Chip
@@ -155,13 +193,16 @@ export function TranslateDialog({
                   ))}
                 </View>
                 <Text className="text-muted-foreground text-xs leading-4">
-                  Mulai dari halaman {page ?? 'sekarang'}, maksimal {PDF_RANGE_MAX} halaman per permintaan.
+                  Mulai dari halaman {page ?? 'sekarang'}, maksimal {PDF_RANGE_MAX} halaman per
+                  permintaan.
                 </Text>
               </View>
             ) : null
           ) : (
             <View className="gap-1.5">
-              <Text className="text-muted-foreground text-xs font-medium tracking-wide uppercase">Cara membaca</Text>
+              <Text className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
+                Cara membaca
+              </Text>
               <View className="flex-row flex-wrap gap-2">
                 {MODE_OPTIONS.map((option) => (
                   <Chip
@@ -184,7 +225,10 @@ export function TranslateDialog({
 
           {total > 0 ? (
             <View className="flex-row items-center gap-2">
-              <Icon as={isComplete ? CheckCircle2 : Languages} className={`size-4 ${isComplete ? 'text-primary' : 'text-muted-foreground'}`} />
+              <Icon
+                as={isComplete ? CheckCircle2 : Languages}
+                className={`size-4 ${isComplete ? 'text-primary' : 'text-muted-foreground'}`}
+              />
               <Text className="text-sm">
                 {isComplete
                   ? isPdf
@@ -195,6 +239,20 @@ export function TranslateDialog({
             </View>
           ) : null}
 
+          {estimate && estimate.missing > 0 && !isTranslating ? (
+            <Text className="text-muted-foreground text-xs leading-4">
+              Sisa {estimate.missing} paragraf · ±{groupThousands(estimate.chars)} karakter · ±
+              {estimate.requests} permintaan
+            </Text>
+          ) : null}
+
+          {cachedModel ? (
+            <Text className="text-muted-foreground text-xs leading-4">
+              Diterjemahkan dengan {cachedModel}
+              {activeModel && activeModel !== cachedModel ? ` · model aktif ${activeModel}` : ''}
+            </Text>
+          ) : null}
+
           {progress && !isTranslating ? (
             <View
               className={`gap-1 rounded-lg border p-3 ${
@@ -202,7 +260,8 @@ export function TranslateDialog({
                   ? 'border-destructive/30 bg-destructive/10'
                   : 'border-border bg-muted'
               }`}>
-              <Text className={`text-xs font-medium ${progress.status === 'error' ? 'text-destructive' : ''}`}>
+              <Text
+                className={`text-xs font-medium ${progress.status === 'error' ? 'text-destructive' : ''}`}>
                 {progress.status === 'done'
                   ? `Selesai · ${progress.done} diterjemahkan${progress.failed > 0 ? `, ${progress.failed} gagal` : ''}.`
                   : progress.status === 'cancelled'
@@ -211,20 +270,51 @@ export function TranslateDialog({
               </Text>
               {progress.status === 'error' ? (
                 <Text className="text-muted-foreground text-xs leading-4">
-                  Paragraf yang sudah selesai tetap tersimpan; melanjutkan hanya mengulang yang belum.
+                  Paragraf yang sudah selesai tetap tersimpan; melanjutkan hanya mengulang yang
+                  belum.
                 </Text>
               ) : null}
             </View>
           ) : null}
 
-          {isTranslating ? (
+          {failedBlocks.length > 0 && !isTranslating ? (
+            <View className="border-destructive/30 bg-destructive/10 gap-2 rounded-lg border p-3">
+              <Text className="text-destructive text-xs font-medium">
+                {failedBlocks.length} paragraf gagal diterjemahkan.
+              </Text>
+              <Text className="text-muted-foreground text-xs leading-4" numberOfLines={2}>
+                {plainText(failedBlocks[0]?.text ?? '')}
+              </Text>
+              <Button variant="outline" size="sm" onPress={onRetryFailed} className="self-start">
+                <Icon as={RefreshCw} className="size-3.5" />
+                <Text>Coba lagi yang gagal</Text>
+              </Button>
+            </View>
+          ) : null}
+
+          {preparing ? (
+            <View className="flex-row items-center gap-2">
+              <ActivityIndicator />
+              <Text className="text-muted-foreground flex-1 text-sm" numberOfLines={1}>
+                {preparing.total > 0
+                  ? `Menyiapkan buku · ${preparing.done} dari ${preparing.total} bagian`
+                  : 'Menyiapkan buku...'}
+              </Text>
+              <Button variant="outline" size="sm" onPress={onCancel}>
+                <Icon as={Square} className="size-3.5" />
+                <Text>Batal</Text>
+              </Button>
+            </View>
+          ) : isTranslating ? (
             <View className="gap-2">
               <View className="flex-row items-center gap-2">
                 <ActivityIndicator />
                 <Text className="text-muted-foreground flex-1 text-sm" numberOfLines={1}>
                   {progress
                     ? `Menerjemahkan ${progress.done} dari ${progress.total} paragraf${
-                        progress.batchCount > 1 ? ` · bagian ${progress.batchIndex}/${progress.batchCount}` : ''
+                        progress.batchCount > 1
+                          ? ` · bagian ${progress.batchIndex}/${progress.batchCount}`
+                          : ''
                       }`
                     : 'Menerjemahkan...'}
                 </Text>
@@ -235,22 +325,39 @@ export function TranslateDialog({
               </View>
               {progress ? (
                 <View className="bg-muted h-1.5 overflow-hidden rounded-full">
-                  <View className="bg-primary h-full rounded-full" style={{ width: `${percent}%` }} />
+                  <View
+                    className="bg-primary h-full rounded-full"
+                    style={{ width: `${percent}%` }}
+                  />
                 </View>
               ) : null}
             </View>
           ) : (
-            <View className="flex-row items-center gap-2">
-              <Button className="flex-1" onPress={() => onTranslate()}>
-                <Icon as={Languages} className="size-4" />
-                <Text>{actionLabel}</Text>
-              </Button>
-              {isComplete ? (
-                <Button variant="outline" onPress={() => onTranslate({ force: true })} accessibilityLabel="Terjemahkan ulang bagian ini">
-                  <Icon as={RefreshCw} className="size-4" />
-                  <Text>Ulangi</Text>
+            <View className="gap-2">
+              <View className="flex-row items-center gap-2">
+                <Button className="flex-1" onPress={() => onTranslate()}>
+                  <Icon as={Languages} className="size-4" />
+                  <Text>{actionLabel}</Text>
                 </Button>
-              ) : null}
+                {isComplete ? (
+                  <Button
+                    variant="outline"
+                    onPress={() => onTranslate({ force: true })}
+                    accessibilityLabel="Terjemahkan ulang bagian ini">
+                    <Icon as={RefreshCw} className="size-4" />
+                    <Text>Ulangi</Text>
+                  </Button>
+                ) : null}
+              </View>
+
+              <Button variant="outline" onPress={onTranslateBook}>
+                <Icon as={BookOpen} className="size-4" />
+                <Text>{isPdf ? 'Terjemahkan seluruh dokumen' : 'Terjemahkan seluruh buku'}</Text>
+              </Button>
+              <Text className="text-muted-foreground text-xs leading-4">
+                Disiapkan dulu, lalu berjalan sampai selesai. Boleh ditinggal — blok yang sudah jadi
+                tetap tersimpan dan sisanya dilanjutkan nanti.
+              </Text>
             </View>
           )}
         </View>
@@ -274,7 +381,9 @@ export function TranslateDialog({
                   Halaman {from === to ? from : `${from}–${to}`} · {pdfRows.length} paragraf
                 </Text>
                 {pdfRows.map(({ block, row }) => (
-                  <View key={`${block.href}#${block.index}`} className="border-border bg-card gap-1 rounded-lg border p-3">
+                  <View
+                    key={`${block.href}#${block.index}`}
+                    className="border-border bg-card gap-1 rounded-lg border p-3">
                     <Text className="text-muted-foreground text-xs leading-4" numberOfLines={2}>
                       {plainText(block.text)}
                     </Text>
