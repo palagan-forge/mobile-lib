@@ -1,11 +1,11 @@
 {
   "expo": {
-    "name": "minimal",
-    "slug": "minimal",
+    "name": "Mobile Lib",
+    "slug": "mobile-lib",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "minimal",
+    "scheme": "mobile-lib",
     "userInterfaceStyle": "automatic",
     "assetBundlePatterns": [
       "**/*"

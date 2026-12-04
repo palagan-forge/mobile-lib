@@ -1,8 +1,8 @@
-# Minimal Uniwind Template
+# Mobile Lib
 
-This is a [React Native](https://reactnative.dev/) project built with [Expo](https://expo.dev/) and [React Native Reusables](https://reactnativereusables.com).
+A personal offline library and reader for PDF and EPUB, built with [React Native](https://reactnative.dev/), [Expo](https://expo.dev/) and [React Native Reusables](https://reactnativereusables.com/). Books are imported into the app's own storage and listed in SQLite; reading happens in a WebView powered by pdf.js and epub.js, with no network access and no native viewer module, so the app runs in Expo Go.
 
-It was initialized using the following command, then the `Minimal (Uniwind)` template was selected when prompted:
+The project started from the React Native Reusables **Minimal (Uniwind)** template:
 
 ```bash
 npx @react-native-reusables/cli@latest init
@@ -90,9 +90,33 @@ Reading position, total pages, progress and per-page notes are stored in SQLite.
 - `app/reader/[id].tsx` — reader screen
 - `components/reader/notes-dialog.tsx` — per-position notes
 
+## Search, table of contents and zoom (Tahap 3)
+
+The reader header has two more buttons once the first page is rendered:
+
+- **Cari di buku** searches the whole book (PDF text layer, or every EPUB spine
+  item) and lists up to 200 hits with their page or chapter. Picking a hit jumps
+  there, and every match is marked on the page it lives on; a bar above the page
+  walks through the hits in order (wrapping at both ends) until it is closed.
+- **Daftar isi** shows the book's outline, nested by level and with page numbers
+  for PDF. Tapping an entry jumps to it, the chapter on screen is highlighted,
+  and the list opens scrolled to that chapter. A book without an outline says so
+  instead of showing an empty dialog.
+
+A PDF in paged mode reports pinch and double-tap zoom; while zoomed in, a pill in
+the top-right corner shows the level and resets it to fit-to-page when tapped.
+
+EPUB outline hrefs are resolved against the navigation document's folder at open
+time (`resolveTocHrefs` in the runtime), because epub.js hands them back verbatim
+and a nav document in a sub-folder would otherwise produce entries no spine item
+matches.
+
+Pure position helpers live in `lib/reader/navigation.ts`; the messages the
+runtime sends are typed in `lib/reader/types.ts`.
+
 ## Deploy with EAS
 
-The easiest way to deploy your app is with [Expo Application Services (EAS)](https://expo.dev/eas).
+The easiest way to deploy your app is with [Expo Application Services (EAS)](https://expo.dev/eas). `eas.json` defines a `preview` profile that produces an installable APK for testing and a `production` profile with automatic version bumps.
 
 - [EAS Build](https://docs.expo.dev/build/introduction/)
 - [EAS Updates](https://docs.expo.dev/eas-update/introduction/)

@@ -1,0 +1,4 @@
+# Keeps the reader bundle's embedded strings byte-identical across machines,
+# so rebuilding it never produces a whole-file diff. The bundle embeds its
+# sources as JSON strings; a CRLF checkout would bake those line endings in.
+* text=auto eol=lf

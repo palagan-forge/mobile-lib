@@ -1,4 +1,7 @@
 import { NotesDialog } from '@/components/reader/notes-dialog';
+import { SearchDialog } from '@/components/reader/search-dialog';
+import { SearchResultBar } from '@/components/reader/search-result-bar';
+import { TocDialog } from '@/components/reader/toc-dialog';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
@@ -15,22 +18,46 @@ import {
   jsDisplay,
   jsNext,
   jsPrev,
+  jsSearch,
+  jsSetHighlights,
+  jsSetZoom,
   parseMessage,
   READER_BASE_URL,
 } from '@/lib/reader/bridge';
 import { feedBook } from '@/lib/reader/feed';
+import { findActiveTocIndex } from '@/lib/reader/navigation';
 import { READER_PALETTES } from '@/lib/reader/palette';
 import { readBookAsBase64 } from '@/lib/reader/read-book';
-import type { BookFormat, ReaderLocation } from '@/lib/reader/types';
+import type {
+  BookFormat,
+  ReaderLocation,
+  ReaderSearchResult,
+  ReaderTocEntry,
+} from '@/lib/reader/types';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { ArrowLeft, ChevronLeft, ChevronRight, StickyNote } from 'lucide-react-native';
+import {
+  ArrowLeft,
+  ChevronLeft,
+  ChevronRight,
+  List,
+  Search,
+  StickyNote,
+} from 'lucide-react-native';
 import * as React from 'react';
-import { ActivityIndicator, AppState, View } from 'react-native';
+import { ActivityIndicator, AppState, Pressable, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import WebView, { type WebViewMessageEvent } from 'react-native-webview';
 import { useUniwind } from 'uniwind';
 
 const SAVE_DEBOUNCE_MS = 800;
+
+/** A search under way or showing its hits; `index` is -1 until a hit is picked. */
+type ActiveSearch = {
+  query: string;
+  results: ReaderSearchResult[];
+  isSearching: boolean;
+  index: number;
+};
 
 function formatOf(book: Book | null): BookFormat | null {
   if (!book) {
@@ -97,6 +124,10 @@ export default function ReaderScreen() {
   const cancelledRef = React.useRef(false);
   const saveTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastLocationRef = React.useRef<ReaderLocation | null>(null);
+  // The query the latest search request was for. A reply that names anything
+  // else belongs to a search the user has moved on from and is dropped here,
+  // which keeps the message handler free of search state.
+  const searchRequestRef = React.useRef<string | null>(null);
 
   const [webviewReady, setWebviewReady] = React.useState(false);
   const [base64, setBase64] = React.useState<string | null>(null);
@@ -107,6 +138,11 @@ export default function ReaderScreen() {
   const [location, setLocation] = React.useState<ReaderLocation | null>(null);
   const [notes, setNotes] = React.useState<Note[]>([]);
   const [isNotesOpen, setIsNotesOpen] = React.useState(false);
+  const [toc, setToc] = React.useState<ReaderTocEntry[]>([]);
+  const [isTocOpen, setIsTocOpen] = React.useState(false);
+  const [isSearchOpen, setIsSearchOpen] = React.useState(false);
+  const [search, setSearch] = React.useState<ActiveSearch | null>(null);
+  const [zoomLevel, setZoomLevel] = React.useState(1);
 
   const flushProgress = React.useCallback(() => {
     if (saveTimerRef.current) {
@@ -145,6 +181,7 @@ export default function ReaderScreen() {
   React.useEffect(() => {
     fedRef.current = false;
     cancelledRef.current = false;
+    searchRequestRef.current = null;
     setWebviewReady(false);
     setBase64(null);
     setFileError(null);
@@ -153,6 +190,11 @@ export default function ReaderScreen() {
     setLoadProgress(0);
     setLocation(null);
     setNotes([]);
+    setToc([]);
+    setIsTocOpen(false);
+    setIsSearchOpen(false);
+    setSearch(null);
+    setZoomLevel(1);
   }, [bookId]);
 
   // Read the stored file as base64; the WebView engine is fed in chunks later.
@@ -270,6 +312,7 @@ export default function ReaderScreen() {
           setWebviewReady(true);
           break;
         case 'opened':
+          setToc(message.toc ?? []);
           if (message.totalPages && bookId) {
             void setTotalPages(bookId, message.totalPages).catch((error) =>
               console.warn('Gagal menyimpan total halaman.', error)
@@ -305,6 +348,29 @@ export default function ReaderScreen() {
         case 'error':
           setReaderError(message.message);
           break;
+        case 'searchResults': {
+          if (message.query !== searchRequestRef.current) {
+            break;
+          }
+
+          setSearch({
+            query: message.query,
+            results: message.results,
+            isSearching: false,
+            index: -1,
+          });
+          // Mark every hit so matches stay visible while paging past them.
+          webviewRef.current?.injectJavaScript(
+            jsSetHighlights(
+              message.query,
+              message.results.map((result) => result.cfi)
+            )
+          );
+          break;
+        }
+        case 'zoom':
+          setZoomLevel(message.level);
+          break;
         default:
           break;
       }
@@ -337,6 +403,55 @@ export default function ReaderScreen() {
   function handleJumpToNote(note: Note) {
     webviewRef.current?.injectJavaScript(jsDisplay(note.pageOrPosition));
     setIsNotesOpen(false);
+  }
+
+  function runSearch(query: string) {
+    searchRequestRef.current = query;
+    setSearch({ query, results: [], isSearching: true, index: -1 });
+    webviewRef.current?.injectJavaScript(jsSearch(query));
+  }
+
+  function goToSearchResult(index: number) {
+    if (!search || search.results.length === 0) {
+      return;
+    }
+
+    const total = search.results.length;
+    const wrapped = ((index % total) + total) % total;
+    const result = search.results[wrapped];
+
+    setSearch({ ...search, index: wrapped });
+    webviewRef.current?.injectJavaScript(jsDisplay(result.cfi));
+  }
+
+  function stepSearchResult(direction: 1 | -1) {
+    if (!search || search.results.length === 0) {
+      return;
+    }
+
+    const total = search.results.length;
+    // Nothing picked yet: stepping forward starts at the first hit and
+    // stepping back at the last, as if the reader stood just before the list.
+    const base = search.index < 0 ? (direction > 0 ? -1 : 0) : search.index;
+
+    goToSearchResult(base + direction + total);
+  }
+
+  function clearSearch() {
+    searchRequestRef.current = null;
+    setSearch(null);
+    webviewRef.current?.injectJavaScript(jsSetHighlights('', []));
+  }
+
+  function handlePickSearchResult(result: ReaderSearchResult, index: number) {
+    setIsSearchOpen(false);
+    setSearch((current) => (current ? { ...current, index } : current));
+    webviewRef.current?.injectJavaScript(jsDisplay(result.cfi));
+  }
+
+  function handlePickTocEntry(entry: ReaderTocEntry) {
+    setIsTocOpen(false);
+    webviewRef.current?.injectJavaScript(jsDisplay(entry.href));
   }
 
   function goBack() {
@@ -374,6 +489,22 @@ export default function ReaderScreen() {
           </Text>
         </View>
         <ThemeToggle />
+        <Button
+          variant="ghost"
+          size="icon"
+          accessibilityLabel="Cari di buku"
+          disabled={!isRendered}
+          onPress={() => setIsSearchOpen(true)}>
+          <Icon as={Search} className="size-5" />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon"
+          accessibilityLabel="Daftar isi"
+          disabled={!isRendered}
+          onPress={() => setIsTocOpen(true)}>
+          <Icon as={List} className="size-5" />
+        </Button>
         <Button
           variant="ghost"
           size="icon"
@@ -416,6 +547,18 @@ export default function ReaderScreen() {
         </View>
       ) : (
         <>
+          {search ? (
+            <SearchResultBar
+              query={search.query}
+              index={search.index}
+              total={search.results.length}
+              isSearching={search.isSearching}
+              onPrev={() => stepSearchResult(-1)}
+              onNext={() => stepSearchResult(1)}
+              onClear={clearSearch}
+            />
+          ) : null}
+
           <View
             className="flex-1"
             style={{
@@ -444,6 +587,19 @@ export default function ReaderScreen() {
               }
               style={{ flex: 1, backgroundColor: palette.bg }}
             />
+
+            {/* Only a paged PDF ever zooms; the other engines leave the level at 1. */}
+            {zoomLevel > 1.01 ? (
+              <Pressable
+                onPress={() => webviewRef.current?.injectJavaScript(jsSetZoom(1))}
+                className="border-border bg-background/90 absolute top-2 right-2 rounded-full border px-2.5 py-1 active:opacity-70"
+                accessibilityRole="button"
+                accessibilityLabel="Kembalikan zoom ke pas layar">
+                <Text className="text-xs font-medium tabular-nums">
+                  {Math.round(zoomLevel * 100)}%
+                </Text>
+              </Pressable>
+            ) : null}
 
             {isBusy ? (
               <View
@@ -505,15 +661,33 @@ export default function ReaderScreen() {
       )}
 
       {book ? (
-        <NotesDialog
-          open={isNotesOpen}
-          onOpenChange={setIsNotesOpen}
-          notes={notes}
-          currentLabel={describeLocation(location)}
-          onAdd={handleAddNote}
-          onDelete={handleDeleteNote}
-          onJump={handleJumpToNote}
-        />
+        <>
+          <NotesDialog
+            open={isNotesOpen}
+            onOpenChange={setIsNotesOpen}
+            notes={notes}
+            currentLabel={describeLocation(location)}
+            onAdd={handleAddNote}
+            onDelete={handleDeleteNote}
+            onJump={handleJumpToNote}
+          />
+          <TocDialog
+            open={isTocOpen}
+            onOpenChange={setIsTocOpen}
+            toc={toc}
+            activeIndex={findActiveTocIndex(toc, location)}
+            onPick={handlePickTocEntry}
+          />
+          <SearchDialog
+            open={isSearchOpen}
+            onOpenChange={setIsSearchOpen}
+            committedQuery={search?.query ?? null}
+            isSearching={search?.isSearching ?? false}
+            results={search?.results ?? []}
+            onSearch={runSearch}
+            onPick={handlePickSearchResult}
+          />
+        </>
       ) : null}
     </View>
   );

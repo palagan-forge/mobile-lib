@@ -20,6 +20,26 @@ export type ReaderLocation = {
   atEnd: boolean;
 };
 
+export type ReaderTocEntry = {
+  id: string;
+  label: string;
+  /** PDF: `page:N`. EPUB: a package-root-relative href, optionally with a `#fragment`. */
+  href: string;
+  /** 0 is a top-level chapter; every nesting level adds one. */
+  depth: number;
+  /** PDF only: the page the outline entry points at. */
+  page?: number;
+};
+
+export type ReaderSearchResult = {
+  /** PDF: `page:N`. EPUB: a CFI range covering the match. */
+  cfi: string;
+  /** The match with a little context around it. */
+  excerpt: string;
+  /** Chapter label from the outline; empty when the book has none. */
+  chapter: string;
+};
+
 export type ReaderMessage =
   | { type: 'ready' }
   | {
@@ -36,6 +56,8 @@ export type ReaderMessage =
       format: BookFormat;
       title: string;
       author: string;
+      /** Flattened outline; empty for a book without one. */
+      toc: ReaderTocEntry[];
       totalPages: number | null;
     }
   | { type: 'locationsReady'; total: number }
@@ -43,4 +65,7 @@ export type ReaderMessage =
   | ({ type: 'relocated' } & ReaderLocation)
   | { type: 'error'; stage: string; message: string }
   | { type: 'tap'; zone: string }
-  | { type: 'externalLink'; url: string };
+  | { type: 'externalLink'; url: string }
+  | { type: 'selection'; text: string; cfi: string | null }
+  | { type: 'searchResults'; query: string; results: ReaderSearchResult[]; done: boolean }
+  | { type: 'zoom'; level: number };

@@ -64,6 +64,25 @@ export function jsPrev(): string {
   return statement('window.Reader.prev()');
 }
 
+/** Searches the whole book; the runtime answers with a `searchResults` message. */
+export function jsSearch(query: string): string {
+  return statement(`window.Reader.search(${literal(query)})`);
+}
+
+/**
+ * Marks every match of `query` on whatever page is shown. EPUB needs the
+ * result CFIs to annotate; PDF only uses the query and boxes the words itself.
+ * An empty query clears the marks.
+ */
+export function jsSetHighlights(query: string, cfis: readonly string[]): string {
+  return statement(`window.Reader.setHighlights(${literal(query)}, ${literal(cfis)})`);
+}
+
+/** PDF in paged mode only; 1 is fit-to-page. Ignored by the EPUB engine. */
+export function jsSetZoom(level: number): string {
+  return statement(`window.Reader.setZoom(${Number(level) || 1})`);
+}
+
 /** Only the reader document and its own about:/data: frames may load. */
 export function isReaderUrl(url: string): boolean {
   return url === 'about:blank' || url.startsWith('about:') || url.startsWith('data:');
