@@ -3,6 +3,7 @@ import { SearchDialog } from '@/components/reader/search-dialog';
 import { SearchResultBar } from '@/components/reader/search-result-bar';
 import { SelectionBar } from '@/components/reader/selection-bar';
 import { TocDialog } from '@/components/reader/toc-dialog';
+import { TranslateDialog } from '@/components/reader/translate-dialog';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
@@ -38,11 +39,13 @@ import type {
   ReaderSelection,
   ReaderTocEntry,
 } from '@/lib/reader/types';
+import { useBookTranslation } from '@/lib/translate/use-book-translation';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
   ArrowLeft,
   ChevronLeft,
   ChevronRight,
+  Languages,
   List,
   Search,
   StickyNote,
@@ -61,6 +64,14 @@ type ActiveSearch = {
   results: ReaderSearchResult[];
   isSearching: boolean;
   index: number;
+};
+
+/** A selected passage the reader asked to translate, with how that went. */
+type SelectionTranslation = {
+  text: string;
+  result: string | null;
+  error: string | null;
+  isTranslating: boolean;
 };
 
 function formatOf(book: Book | null): BookFormat | null {
@@ -146,11 +157,14 @@ export default function ReaderScreen() {
   // bar), and the one the reader chose to keep (drives the notes dialog).
   const [selection, setSelection] = React.useState<ReaderSelection | null>(null);
   const [noteQuote, setNoteQuote] = React.useState<ReaderSelection | null>(null);
+  const [selectionTranslation, setSelectionTranslation] = React.useState<SelectionTranslation | null>(null);
   const [toc, setToc] = React.useState<ReaderTocEntry[]>([]);
   const [isTocOpen, setIsTocOpen] = React.useState(false);
   const [isSearchOpen, setIsSearchOpen] = React.useState(false);
   const [search, setSearch] = React.useState<ActiveSearch | null>(null);
   const [zoomLevel, setZoomLevel] = React.useState(1);
+
+  const translation = useBookTranslation({ book, format, location, webviewRef });
 
   const flushProgress = React.useCallback(() => {
     if (saveTimerRef.current) {
@@ -200,6 +214,7 @@ export default function ReaderScreen() {
     setNotes([]);
     setSelection(null);
     setNoteQuote(null);
+    setSelectionTranslation(null);
     setToc([]);
     setIsTocOpen(false);
     setIsSearchOpen(false);
@@ -368,6 +383,7 @@ export default function ReaderScreen() {
           queueProgress(nextLocation);
           // The selected passage is no longer on screen after a move.
           setSelection(null);
+          setSelectionTranslation(null);
           break;
         }
         case 'selection':
@@ -386,6 +402,9 @@ export default function ReaderScreen() {
           break;
         case 'error':
           setReaderError(message.message);
+          break;
+        case 'blocks':
+          translation.handleBlocksMessage(message);
           break;
         case 'searchResults': {
           if (message.query !== searchRequestRef.current) {
@@ -414,8 +433,34 @@ export default function ReaderScreen() {
           break;
       }
     },
-    [bookId, queueProgress, setTotalPages]
+    [bookId, queueProgress, setTotalPages, translation.handleBlocksMessage]
   );
+
+  function handleTranslateSelection() {
+    if (!selection) {
+      return;
+    }
+
+    const passage = selection;
+
+    // Pressing a button can drop the selection in the book, so the passage is
+    // handed over before the request goes out.
+    setSelectionTranslation({ text: passage.text, result: null, error: null, isTranslating: true });
+
+    void translation
+      .translateSelection(passage.text)
+      .then((result) => {
+        setSelectionTranslation({ text: passage.text, result, error: null, isTranslating: false });
+      })
+      .catch((error: unknown) => {
+        setSelectionTranslation({
+          text: passage.text,
+          result: null,
+          error: getErrorMessage(error),
+          isTranslating: false,
+        });
+      });
+  }
 
   async function handleAddNote(content: string, quote?: ReaderSelection) {
     const position = quote?.cfi ?? location?.cfi;
@@ -461,6 +506,7 @@ export default function ReaderScreen() {
 
   function handleDismissSelection() {
     setSelection(null);
+    setSelectionTranslation(null);
     webviewRef.current?.injectJavaScript(jsClearSelection());
   }
 
@@ -555,6 +601,17 @@ export default function ReaderScreen() {
           </Text>
         </View>
         <ThemeToggle />
+        <Button
+          variant="ghost"
+          size="icon"
+          accessibilityLabel="Terjemahan"
+          disabled={!isRendered}
+          onPress={() => translation.setPanelOpen(true)}>
+          <Icon as={Languages} className="size-5" />
+          {translation.isTranslating ? (
+            <View className="bg-primary absolute top-1.5 right-1.5 h-1.5 w-1.5 rounded-full" />
+          ) : null}
+        </Button>
         <Button
           variant="ghost"
           size="icon"
@@ -667,11 +724,15 @@ export default function ReaderScreen() {
               </Pressable>
             ) : null}
 
-            {selection ? (
+            {selection || selectionTranslation ? (
               <SelectionBar
-                text={selection.text}
-                onSave={handleSaveSelection}
+                text={selection?.text ?? selectionTranslation?.text ?? ''}
+                onSave={selection ? handleSaveSelection : undefined}
                 onDismiss={handleDismissSelection}
+                onTranslate={selection ? handleTranslateSelection : undefined}
+                isTranslating={selectionTranslation?.isTranslating ?? false}
+                translation={selectionTranslation?.result}
+                translationError={selectionTranslation?.error}
               />
             ) : null}
 
@@ -761,6 +822,18 @@ export default function ReaderScreen() {
             results={search?.results ?? []}
             onSearch={runSearch}
             onPick={handlePickSearchResult}
+          />
+          <TranslateDialog
+            open={translation.isPanelOpen}
+            onOpenChange={translation.setPanelOpen}
+            format={format}
+            location={location}
+            translation={translation}
+            onTranslate={(options) => void translation.translate(options)}
+            onCancel={translation.cancel}
+            onModeChange={translation.changeMode}
+            onTargetLangChange={translation.changeTargetLang}
+            onPageSpanChange={translation.changePageSpan}
           />
         </>
       ) : null}
