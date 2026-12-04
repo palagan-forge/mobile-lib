@@ -1,0 +1,77 @@
+/**
+ * Contract every AI provider domain implements. Each provider lives in its own
+ * module (see `lib/ai/kenari.ts`) because their setups differ — base URL,
+ * credentials, model catalogue — while the features (translate, later ask)
+ * only ever talk to this interface.
+ */
+export type ProviderId = 'kenari';
+
+/** A passage with its inline markup encoded as numbered tags, e.g. `He <1>said</1> hi.` */
+export type EncodedBlock = {
+  id: number;
+  text: string;
+};
+
+/** What a translation batch needs to know about the text it is given. */
+export type TranslateBatchInput = {
+  blocks: EncodedBlock[];
+  /** Language the book is written in, when known; null lets the model work it out. */
+  sourceLang: string | null;
+  targetLang: string;
+  context: {
+    bookTitle: string;
+    /** The last few pairs of the previous batch, for continuity of tone and names. */
+    previous: { source: string; target: string }[];
+    /** Proper nouns and how they were rendered so far. */
+    terms: { source: string; target: string }[];
+  };
+};
+
+export type TranslateBatchOutput = {
+  blocks: EncodedBlock[];
+  /** Recurring proper nouns of this batch and how they were translated. */
+  terms: { source: string; target: string }[];
+  /** Block ids whose translation broke the tag rules and were left out. */
+  invalidIds: number[];
+  /** Block ids the model did not return at all. */
+  missingIds: number[];
+};
+
+export type ProbeResult = {
+  model: string;
+  latencyMs: number;
+};
+
+export type ChatMessage = {
+  role: 'system' | 'user' | 'assistant';
+  content: string;
+};
+
+export interface AiProvider {
+  readonly id: ProviderId;
+  readonly label: string;
+  /** Translates a batch of encoded blocks; rejects with a reader-facing message. */
+  translate(input: TranslateBatchInput, options?: { signal?: AbortSignal }): Promise<TranslateBatchOutput>;
+  /** Translates one plain passage (a selection); no markup, no caching here. */
+  translateText(
+    text: string,
+    targetLang: string,
+    sourceLang: string | null,
+    options?: { signal?: AbortSignal }
+  ): Promise<string>;
+  /** Checks credentials and model with a tiny request. */
+  probe(options?: { signal?: AbortSignal }): Promise<ProbeResult>;
+  /** The model catalogue, when the provider exposes one. */
+  listModels?(): Promise<string[]>;
+}
+
+/** Thrown by provider modules with a message meant for the reader. */
+export class AiProviderError extends Error {
+  readonly status: number | null;
+
+  constructor(message: string, status: number | null = null) {
+    super(message);
+    this.name = 'AiProviderError';
+    this.status = status;
+  }
+}
