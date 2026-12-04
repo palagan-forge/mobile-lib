@@ -1,10 +1,11 @@
 import { NotesDialog } from '@/components/reader/notes-dialog';
+import { ReaderActionSheet, type ReaderSheetAction } from '@/components/reader/reader-action-sheet';
+import { ReaderFab } from '@/components/reader/reader-fab';
 import { SearchDialog } from '@/components/reader/search-dialog';
 import { SearchResultBar } from '@/components/reader/search-result-bar';
 import { SelectionBar } from '@/components/reader/selection-bar';
 import { TocDialog } from '@/components/reader/toc-dialog';
 import { TranslateDialog } from '@/components/reader/translate-dialog';
-import { ThemeToggle } from '@/components/theme-toggle';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
@@ -47,14 +48,17 @@ import {
   ChevronRight,
   Languages,
   List,
+  Menu,
+  MoonStarIcon,
   Search,
   StickyNote,
+  SunIcon,
 } from 'lucide-react-native';
 import * as React from 'react';
 import { ActivityIndicator, AppState, Pressable, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import WebView, { type WebViewMessageEvent } from 'react-native-webview';
-import { useUniwind } from 'uniwind';
+import { Uniwind, useUniwind } from 'uniwind';
 
 const SAVE_DEBOUNCE_MS = 800;
 
@@ -157,12 +161,18 @@ export default function ReaderScreen() {
   // bar), and the one the reader chose to keep (drives the notes dialog).
   const [selection, setSelection] = React.useState<ReaderSelection | null>(null);
   const [noteQuote, setNoteQuote] = React.useState<ReaderSelection | null>(null);
-  const [selectionTranslation, setSelectionTranslation] = React.useState<SelectionTranslation | null>(null);
+  const [selectionTranslation, setSelectionTranslation] =
+    React.useState<SelectionTranslation | null>(null);
   const [toc, setToc] = React.useState<ReaderTocEntry[]>([]);
   const [isTocOpen, setIsTocOpen] = React.useState(false);
   const [isSearchOpen, setIsSearchOpen] = React.useState(false);
   const [search, setSearch] = React.useState<ActiveSearch | null>(null);
   const [zoomLevel, setZoomLevel] = React.useState(1);
+  // The reader's actions live in one draggable button and a bottom sheet, not
+  // in the header: five icon buttons no longer fit beside the title on a phone.
+  const [isActionsOpen, setIsActionsOpen] = React.useState(false);
+  // Stable so the sheet's gesture does not rebuild on every render.
+  const closeActions = React.useCallback(() => setIsActionsOpen(false), []);
 
   const translation = useBookTranslation({ book, format, location, webviewRef });
 
@@ -220,6 +230,7 @@ export default function ReaderScreen() {
     setIsSearchOpen(false);
     setSearch(null);
     setZoomLevel(1);
+    setIsActionsOpen(false);
   }, [bookId]);
 
   // Read the stored file as base64; the WebView engine is fed in chunks later.
@@ -583,6 +594,55 @@ export default function ReaderScreen() {
   const statusLabel = describeLocation(location);
   const isBusy = !isRendered && !fileError && !readerError;
   const errorMessage = fileError ?? readerError;
+  // The sheet's expanded header: where the reader is and what is saved there.
+  const sheetMeta = [statusLabel, notes.length > 0 ? `${notes.length} catatan` : null]
+    .filter(Boolean)
+    .join(' · ');
+
+  /** The sheet closes first so the dialog it opens is not covered by it. */
+  function openFromSheet(open: () => void) {
+    setIsActionsOpen(false);
+    open();
+  }
+
+  const sheetActions: ReaderSheetAction[] = [
+    {
+      key: 'translate',
+      label: 'Terjemahan',
+      icon: Languages,
+      hint: translation.isTranslating
+        ? 'Sedang menerjemahkan...'
+        : translation.mode === 'bilingual'
+          ? 'Berdampingan dengan teks asli'
+          : translation.mode === 'translated'
+            ? 'Teks terjemahan'
+            : 'Teks asli',
+      badge: translation.isTranslating ? '…' : undefined,
+      disabled: !isRendered,
+      onPress: () => openFromSheet(() => translation.setPanelOpen(true)),
+    },
+    {
+      key: 'toc',
+      label: 'Daftar isi',
+      icon: List,
+      disabled: !isRendered,
+      onPress: () => openFromSheet(() => setIsTocOpen(true)),
+    },
+    {
+      key: 'notes',
+      label: 'Catatan',
+      icon: StickyNote,
+      hint: notes.length > 0 ? `${notes.length} catatan tersimpan` : 'Belum ada catatan',
+      disabled: !book,
+      onPress: () => openFromSheet(() => setIsNotesOpen(true)),
+    },
+    {
+      key: 'theme',
+      label: theme === 'dark' ? 'Mode terang' : 'Mode gelap',
+      icon: theme === 'dark' ? SunIcon : MoonStarIcon,
+      onPress: () => openFromSheet(() => Uniwind.setTheme(theme === 'dark' ? 'light' : 'dark')),
+    },
+  ];
 
   return (
     <View className="bg-background flex-1">
@@ -600,18 +660,6 @@ export default function ReaderScreen() {
             {statusLabel ?? (format ? 'Menyiapkan halaman...' : 'Format tidak didukung')}
           </Text>
         </View>
-        <ThemeToggle />
-        <Button
-          variant="ghost"
-          size="icon"
-          accessibilityLabel="Terjemahan"
-          disabled={!isRendered}
-          onPress={() => translation.setPanelOpen(true)}>
-          <Icon as={Languages} className="size-5" />
-          {translation.isTranslating ? (
-            <View className="bg-primary absolute top-1.5 right-1.5 h-1.5 w-1.5 rounded-full" />
-          ) : null}
-        </Button>
         <Button
           variant="ghost"
           size="icon"
@@ -619,25 +667,6 @@ export default function ReaderScreen() {
           disabled={!isRendered}
           onPress={() => setIsSearchOpen(true)}>
           <Icon as={Search} className="size-5" />
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon"
-          accessibilityLabel="Daftar isi"
-          disabled={!isRendered}
-          onPress={() => setIsTocOpen(true)}>
-          <Icon as={List} className="size-5" />
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon"
-          accessibilityLabel="Catatan"
-          disabled={!book}
-          onPress={() => setIsNotesOpen(true)}>
-          <Icon as={StickyNote} className="size-5" />
-          {notes.length > 0 ? (
-            <View className="bg-primary absolute top-1.5 right-1.5 h-1.5 w-1.5 rounded-full" />
-          ) : null}
         </Button>
       </View>
 
@@ -763,6 +792,18 @@ export default function ReaderScreen() {
                 </Button>
               </View>
             ) : null}
+
+            {!errorMessage ? (
+              <ReaderFab
+                icon={Menu}
+                label="Menu baca"
+                accent={palette.fg}
+                iconColor={palette.bg}
+                dot={translation.isTranslating || notes.length > 0}
+                disabled={!isRendered}
+                onPress={() => setIsActionsOpen(true)}
+              />
+            ) : null}
           </View>
 
           {book.readingMode === 'paged' ? (
@@ -837,6 +878,15 @@ export default function ReaderScreen() {
           />
         </>
       ) : null}
+
+      <ReaderActionSheet
+        open={isActionsOpen}
+        onClose={closeActions}
+        actions={sheetActions}
+        bottomInset={insets.bottom}
+        title={book?.title}
+        meta={sheetMeta || null}
+      />
     </View>
   );
 }

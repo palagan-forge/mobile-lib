@@ -9,6 +9,7 @@ import { StatusBar } from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
 import * as React from 'react';
 import { View } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useUniwind } from 'uniwind';
 
 export {
@@ -31,19 +32,21 @@ export default function RootLayout() {
   }, [backgroundColor]);
 
   return (
-    <ThemeProvider value={navigationTheme}>
-      <LibraryProvider>
-        <StatusBar style={isDark ? 'light' : 'dark'} />
-        <View className="bg-background flex-1">
-          <Stack
-            screenOptions={{
-              headerShown: false,
-              contentStyle: { backgroundColor },
-            }}
-          />
-        </View>
-        <PortalHost />
-      </LibraryProvider>
-    </ThemeProvider>
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <ThemeProvider value={navigationTheme}>
+        <LibraryProvider>
+          <StatusBar style={isDark ? 'light' : 'dark'} />
+          <View className="bg-background flex-1">
+            <Stack
+              screenOptions={{
+                headerShown: false,
+                contentStyle: { backgroundColor },
+              }}
+            />
+          </View>
+          <PortalHost />
+        </LibraryProvider>
+      </ThemeProvider>
+    </GestureHandlerRootView>
   );
 }
