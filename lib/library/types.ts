@@ -33,6 +33,8 @@ export type Book = {
   thumbnailUri: string | null;
   thumbnailSource: ThumbnailSource;
   translationMode: TranslationMode;
+  /** Whether the illustrations saved for this book are shown in the page. */
+  showIllustrations: boolean;
   /** Sections (EPUB) or pages (PDF) in the book, once the reader has seen them. */
   translationSpan: number | null;
   /** Sections that already hold at least one cached translation, any language. */
@@ -56,6 +58,7 @@ export type BookRow = {
   thumbnail_uri: string | null;
   thumbnail_source: string;
   translation_mode: string;
+  show_illustrations: number;
   translation_span: number | null;
   translated_sections: number | null;
   created_at: number;
@@ -96,6 +99,44 @@ export type TranslationRow = {
 export type TranslationTerm = {
   source: string;
   target: string;
+};
+
+/** A picture generated for one passage of a book, stored as a file on disk. */
+export type Illustration = {
+  id: string;
+  bookId: string;
+  /** EPUB: the spine href it belongs to. PDF: `page:N`. */
+  href: string;
+  /** The block the picture is inserted after. */
+  blockIndex: number;
+  /** Hash of the source block, so a changed paragraph is not decorated. */
+  sourceHash: string;
+  /** The passage the picture was made from. */
+  quote: string;
+  /** The prompt actually sent to the model. */
+  prompt: string;
+  model: string;
+  /** `ImageSize` the picture was asked for. */
+  size: string;
+  /** `ImageStyle` it was asked for. */
+  style: string;
+  fileUri: string;
+  createdAt: number;
+};
+
+export type IllustrationRow = {
+  id: string;
+  book_id: string;
+  href: string;
+  block_index: number;
+  source_hash: string;
+  quote: string;
+  prompt: string;
+  model: string;
+  size: string;
+  style: string;
+  file_uri: string;
+  created_at: number;
 };
 
 export type Note = {

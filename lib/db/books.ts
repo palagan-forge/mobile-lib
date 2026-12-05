@@ -44,6 +44,7 @@ function toBook(row: BookRow): Book {
     thumbnailUri: row.thumbnail_uri,
     thumbnailSource: toThumbnailSource(row.thumbnail_source),
     translationMode: toTranslationMode(row.translation_mode),
+    showIllustrations: row.show_illustrations !== 0,
     translationSpan: row.translation_span ?? null,
     translatedSections: row.translated_sections ?? 0,
     createdAt: row.created_at,
@@ -133,6 +134,19 @@ export async function updateBookTranslationMode(id: string, mode: TranslationMod
   const result = await database.runAsync(
     'UPDATE books SET translation_mode = ? WHERE id = ?;',
     mode,
+    id
+  );
+
+  if (result.changes === 0) {
+    throw new Error('Buku tidak ditemukan.');
+  }
+}
+
+export async function updateBookShowIllustrations(id: string, show: boolean): Promise<void> {
+  const database = await getDatabase();
+  const result = await database.runAsync(
+    'UPDATE books SET show_illustrations = ? WHERE id = ?;',
+    show ? 1 : 0,
     id
   );
 

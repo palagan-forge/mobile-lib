@@ -10,6 +10,12 @@ export const SETTING_KEYS = {
   targetLanguage: 'translate.targetLanguage',
   /** Translate a chapter automatically the first time it is opened. */
   autoTranslateChapter: 'translate.autoChapter',
+  /** Image model id used for illustrations; empty means "not chosen yet". */
+  imageModel: 'image.model',
+  /** Default framing of a generated illustration: `ImageSize`. */
+  imageSize: 'image.size',
+  /** Default look of a generated illustration: `ImageStyle`. */
+  imageStyle: 'image.style',
 } as const;
 
 export type SettingKey = (typeof SETTING_KEYS)[keyof typeof SETTING_KEYS];

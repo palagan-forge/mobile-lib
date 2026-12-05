@@ -16,11 +16,14 @@ import {
   updateBookTitle,
   updateBookTotalPages,
   updateBookTranslationMode,
+  updateBookShowIllustrations,
   updateReadingProgress,
 } from '@/lib/db/books';
 import { getErrorMessage } from '@/lib/library/errors';
 import { UNCATEGORIZED_GENRE } from '@/lib/library/format';
 import { importDocument } from '@/lib/library/import-book';
+import { listIllustrationFilesForBook } from '@/lib/db/illustrations';
+import { deleteStoredIllustration } from '@/lib/storage/illustrations';
 import type { Book, ReadingMode, ThumbnailAsset, TranslationMode } from '@/lib/library/types';
 import { deleteStoredBookFile } from '@/lib/storage/book-files';
 import {
@@ -59,6 +62,8 @@ type LibraryContextValue = {
   changeTranslationMode: (id: string, mode: TranslationMode) => Promise<void>;
   /** Stores the book's section count the first time the reader reports it. */
   saveTranslationSpan: (id: string, span: number) => Promise<void>;
+  /** Whether the illustrations saved for the book are shown in its pages. */
+  setShowIllustrations: (id: string, show: boolean) => Promise<void>;
   setCustomThumbnail: (id: string, asset: ThumbnailAsset) => Promise<void>;
   resetThumbnail: (id: string) => Promise<void>;
   requestThumbnail: (id: string) => void;
@@ -324,12 +329,22 @@ export function LibraryProvider({ children }: React.PropsWithChildren) {
         throw new Error('Buku tidak ditemukan.');
       }
 
+      const illustrationFiles = await listIllustrationFilesForBook(id);
+
       await deleteBookRecord(id);
 
       try {
         deleteStoredBookFile(book.fileUri);
       } catch (error) {
         console.warn('Gagal menghapus file buku dari penyimpanan internal.', error);
+      }
+
+      for (const fileUri of illustrationFiles) {
+        try {
+          deleteStoredIllustration(fileUri);
+        } catch (error) {
+          console.warn('Gagal menghapus ilustrasi buku dari penyimpanan internal.', error);
+        }
       }
 
       if (book.thumbnailUri) {
@@ -423,6 +438,13 @@ export function LibraryProvider({ children }: React.PropsWithChildren) {
     await setTranslationSpan(id, span);
     setBooks((current) =>
       current.map((book) => (book.id === id ? { ...book, translationSpan: span } : book))
+    );
+  }, []);
+
+  const setShowIllustrations = React.useCallback(async (id: string, show: boolean) => {
+    await updateBookShowIllustrations(id, show);
+    setBooks((current) =>
+      current.map((book) => (book.id === id ? { ...book, showIllustrations: show } : book))
     );
   }, []);
 
@@ -539,6 +561,7 @@ export function LibraryProvider({ children }: React.PropsWithChildren) {
       changeReadingMode,
       changeTranslationMode,
       saveTranslationSpan,
+      setShowIllustrations,
       setCustomThumbnail,
       resetThumbnail,
       requestThumbnail,
@@ -562,6 +585,7 @@ export function LibraryProvider({ children }: React.PropsWithChildren) {
       changeReadingMode,
       changeTranslationMode,
       saveTranslationSpan,
+      setShowIllustrations,
       setCustomThumbnail,
       resetThumbnail,
       requestThumbnail,

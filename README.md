@@ -206,6 +206,41 @@ Destinations:
 
 ---
 
+## Illustrations (Tahap 5)
+
+A selected passage can be turned into a picture and placed in the book:
+
+- **Pilih teks → Ilustrasi.** The selection is anchored to the paragraph it sits
+  in (the block whose text contains it, or whose opening it shares when the
+  selection spans paragraphs), then the dialog offers a style (Realistis, Cat
+  air, Komik, Noir, Fantasi) and a size — **Potret (default)**, Persegi or
+  Lanskap — together with the model and its price from the catalogue. An
+  optional **Arahan tambahan** field is sent along with the passage, for the
+  times the scene in the text is too vague on its own.
+- Generation runs in `lib/image/queue.ts`, one job at a time, outside React:
+  closing the dialog (or leaving the reader) does not lose a picture that may
+  take minutes, and the dialog keeps the screen awake while it runs.
+- The reply is written as a downscaled JPEG in `illustrations/` and a row in
+  `illustrations` (book, href, block index, source hash, quote, prompt, model,
+  size, style, file).
+- The picture is inserted **after the paragraph** through
+  `Reader.setIllustrations`. A row whose hash no longer matches its block is
+  skipped, so an edited paragraph never carries a picture of the text it used to
+  hold. The action sheet hides/shows a book's illustrations
+  (`books.show_illustrations`) and opens the gallery, where they can be removed;
+  deleting a book removes its picture files too. A PDF page is a picture the app
+  does not own, so its illustrations live in the gallery only.
+- Settings → **Gambar** picks the image model from `/v1/models` (only entries
+  whose `endpoints` include `images`), plus the default size and style.
+
+Generation is slow and billed per image: Kenari sends the headers at 45 s and
+then a whitespace heartbeat until the JSON arrives, and a failure after that
+point comes back as HTTP 200 with an `error` body — the adapter reads the whole
+body and checks `error` before `data`, and its own budget is six minutes.
+`bun run test` covers the prompt, the anchor lookup and the queue.
+
+---
+
 ## Deploy with EAS
 
 The easiest way to deploy your app is with [Expo Application Services (EAS)](https://expo.dev/eas). `eas.json` defines a `preview` profile that produces an installable APK for testing and a `production` profile with automatic version bumps.

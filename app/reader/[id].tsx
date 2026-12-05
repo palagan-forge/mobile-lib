@@ -1,5 +1,10 @@
 import { NotesDialog } from '@/components/reader/notes-dialog';
 import { GlossaryDialog } from '@/components/reader/glossary-dialog';
+import {
+  IllustrationDialog,
+  type IllustrationSaveInput,
+} from '@/components/reader/illustration-dialog';
+import { IllustrationGalleryDialog } from '@/components/reader/illustration-gallery-dialog';
 import { ReaderActionSheet, type ReaderSheetAction } from '@/components/reader/reader-action-sheet';
 import { ReaderFab } from '@/components/reader/reader-fab';
 import { SearchDialog } from '@/components/reader/search-dialog';
@@ -11,11 +16,13 @@ import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import { deleteNote, insertNote, listNotesForBook } from '@/lib/db/notes';
+import { insertIllustration } from '@/lib/db/illustrations';
 import { searchTranslationRows } from '@/lib/db/translations';
+import { pushIllustrations } from '@/lib/image/reader';
 import { getErrorMessage } from '@/lib/library/errors';
 import { createId } from '@/lib/library/id';
 import { useLibrary } from '@/lib/library/library-provider';
-import type { Book, Note } from '@/lib/library/types';
+import type { Book, Illustration, Note } from '@/lib/library/types';
 import {
   buildReaderHtml,
   isReaderUrl,
@@ -36,6 +43,8 @@ import { feedBook } from '@/lib/reader/feed';
 import { findActiveTocIndex } from '@/lib/reader/navigation';
 import { READER_PALETTES } from '@/lib/reader/palette';
 import { readBookAsBase64 } from '@/lib/reader/read-book';
+import { deleteStoredIllustration, saveIllustrationFile } from '@/lib/storage/illustrations';
+import type { BlockRef } from '@/lib/translate/batch';
 import type {
   BookFormat,
   ReaderLocation,
@@ -50,17 +59,21 @@ import {
   ArrowLeft,
   ChevronLeft,
   ChevronRight,
+  Eye,
+  EyeOff,
+  ImageIcon,
   Languages,
   List,
   Menu,
   MoonStarIcon,
   Search,
+  Sparkles,
   SpellCheck,
   StickyNote,
   SunIcon,
 } from 'lucide-react-native';
 import * as React from 'react';
-import { ActivityIndicator, AppState, Pressable, View } from 'react-native';
+import { ActivityIndicator, Alert, AppState, Pressable, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import WebView, { type WebViewMessageEvent } from 'react-native-webview';
 import { Uniwind, useUniwind } from 'uniwind';
@@ -134,7 +147,14 @@ export default function ReaderScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ id: string }>();
   const { theme } = useUniwind();
-  const { books, isLoading, saveProgress, setTotalPages, saveTranslationSpan } = useLibrary();
+  const {
+    books,
+    isLoading,
+    saveProgress,
+    setTotalPages,
+    saveTranslationSpan,
+    setShowIllustrations,
+  } = useLibrary();
 
   const book = React.useMemo(
     () => books.find((item) => item.id === params.id) ?? null,
@@ -190,6 +210,15 @@ export default function ReaderScreen() {
   const [isTocOpen, setIsTocOpen] = React.useState(false);
   const [isGlossaryOpen, setIsGlossaryOpen] = React.useState(false);
   const [isSearchOpen, setIsSearchOpen] = React.useState(false);
+  // The passage an illustration is being made from, with the paragraph it will
+  // be inserted after; null until a selection has been anchored.
+  const [illustrationTarget, setIllustrationTarget] = React.useState<{
+    quote: string;
+    anchor: BlockRef;
+  } | null>(null);
+  const [isIllustrationOpen, setIsIllustrationOpen] = React.useState(false);
+  const [isGalleryOpen, setIsGalleryOpen] = React.useState(false);
+  const [isAnchoring, setIsAnchoring] = React.useState(false);
   const [search, setSearch] = React.useState<ActiveSearch | null>(null);
   const [zoomLevel, setZoomLevel] = React.useState(1);
   // The reader's actions live in one draggable button and a bottom sheet, not
@@ -538,6 +567,81 @@ export default function ReaderScreen() {
       });
   }
 
+  /** Anchors the selection to a paragraph, then opens the illustration dialog. */
+  async function handleIllustrateSelection() {
+    if (!selection || isAnchoring) {
+      return;
+    }
+
+    const passage = selection;
+
+    setIsAnchoring(true);
+
+    try {
+      const anchor = await translation.resolveBlock(passage.text);
+
+      if (!anchor) {
+        Alert.alert('Ilustrasi', 'Paragraf ini tidak bisa ditempatkan. Coba pilih bagian lain.');
+        return;
+      }
+
+      setIllustrationTarget({ quote: passage.text, anchor });
+      setIsIllustrationOpen(true);
+      handleDismissSelection();
+    } finally {
+      setIsAnchoring(false);
+    }
+  }
+
+  /** Writes the picture to disk and its row to the database, then shows it. */
+  async function handleSaveIllustration(input: IllustrationSaveInput) {
+    if (!book) {
+      throw new Error('Buku belum siap.');
+    }
+
+    const fileUri = await saveIllustrationFile(book.id, input.dataUrl);
+
+    try {
+      await insertIllustration({
+        id: createId('ill'),
+        bookId: book.id,
+        href: input.anchor.href,
+        blockIndex: input.anchor.index,
+        sourceHash: input.anchor.hash,
+        quote: input.quote,
+        prompt: input.prompt,
+        model: input.model,
+        size: input.size,
+        style: input.style,
+        fileUri,
+        createdAt: Date.now(),
+      });
+    } catch (error) {
+      try {
+        deleteStoredIllustration(fileUri);
+      } catch (cleanupError) {
+        console.warn('Gagal membersihkan ilustrasi setengah jadi.', cleanupError);
+      }
+
+      throw error;
+    }
+
+    if (!book.showIllustrations) {
+      await setShowIllustrations(book.id, true);
+    }
+
+    await pushIllustrations(webviewRef, book.id, input.anchor.href, true);
+  }
+
+  /** A deleted picture disappears from the page right away. */
+  function handleIllustrationDeleted(illustration: Illustration) {
+    if (!book || illustration.href !== location?.href) {
+      return;
+    }
+
+    void pushIllustrations(webviewRef, book.id, illustration.href, book.showIllustrations);
+  }
+
   async function handleAddNote(content: string, quote?: ReaderSelection) {
     const position = quote?.cfi ?? location?.cfi;
 
@@ -722,6 +826,20 @@ export default function ReaderScreen() {
     open();
   }
 
+  // Pictures follow the section on screen and the book's toggle; the runtime
+  // compares each row's hash, so an edited paragraph loses its old picture.
+  React.useEffect(() => {
+    const href = location?.href;
+
+    if (!bookId || !href || !book) {
+      return;
+    }
+
+    void pushIllustrations(webviewRef, bookId, href, book.showIllustrations).catch(
+      (error: unknown) => console.warn('Gagal menampilkan ilustrasi.', error)
+    );
+  }, [book, bookId, location?.href, webviewRef]);
+
   const sheetActions: ReaderSheetAction[] = [
     {
       key: 'translate',
@@ -766,6 +884,26 @@ export default function ReaderScreen() {
       hint: 'Nama karakter & istilah',
       disabled: !book,
       onPress: () => openFromSheet(() => setIsGlossaryOpen(true)),
+    },
+    {
+      key: 'illustrations',
+      label: 'Ilustrasi',
+      icon: ImageIcon,
+      hint: 'Gambar yang tersimpan',
+      disabled: !book,
+      onPress: () => openFromSheet(() => setIsGalleryOpen(true)),
+    },
+    {
+      key: 'illustrations-visible',
+      label: book?.showIllustrations ? 'Sembunyikan ilustrasi' : 'Tampilkan ilustrasi',
+      icon: book?.showIllustrations ? EyeOff : Eye,
+      disabled: !book,
+      onPress: () =>
+        openFromSheet(() => {
+          if (book) {
+            void setShowIllustrations(book.id, !book.showIllustrations);
+          }
+        }),
     },
     {
       key: 'theme',
@@ -891,6 +1029,8 @@ export default function ReaderScreen() {
                 onDismiss={handleDismissSelection}
                 onTranslate={selection ? handleTranslateSelection : undefined}
                 isTranslating={selectionTranslation?.isTranslating ?? false}
+                onIllustrate={selection ? handleIllustrateSelection : undefined}
+                isIllustrating={isAnchoring}
                 translation={selectionTranslation?.result}
                 translationError={selectionTranslation?.error}
               />
@@ -984,6 +1124,22 @@ export default function ReaderScreen() {
             onOpenChange={setIsGlossaryOpen}
             bookId={book.id}
             targetLang={translation.targetLang}
+          />
+          <IllustrationDialog
+            open={isIllustrationOpen}
+            onOpenChange={setIsIllustrationOpen}
+            bookId={book.id}
+            bookTitle={book.title}
+            chapter={location?.chapter ?? null}
+            target={illustrationTarget}
+            onSave={handleSaveIllustration}
+          />
+          <IllustrationGalleryDialog
+            open={isGalleryOpen}
+            onOpenChange={setIsGalleryOpen}
+            bookId={book.id}
+            bookTitle={book.title}
+            onDeleted={handleIllustrationDeleted}
           />
           <TocDialog
             open={isTocOpen}

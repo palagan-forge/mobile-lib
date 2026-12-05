@@ -38,6 +38,7 @@ import {
   type RowsByHref,
 } from '@/lib/translate/coverage';
 import { runTranslationJob, type TranslationJobProgress } from '@/lib/translate/engine';
+import { findBlockForText } from '@/lib/image/anchor';
 import { plainText } from '@/lib/translate/markup';
 import { translationQueue, type TranslationQueueState } from '@/lib/translate/queue';
 import { activateKeepAwake, deactivateKeepAwake } from 'expo-keep-awake';
@@ -142,6 +143,8 @@ export type UseBookTranslationResult = BookTranslation & {
   handleReaderError: (message: string) => void;
   /** Translates a selected passage on the spot (not cached). */
   translateSelection: (text: string, chapter?: string | null) => Promise<string>;
+  /** Finds the block a selected passage sits in, for anchoring an illustration. */
+  resolveBlock: (text: string) => Promise<BlockRef | null>;
 };
 
 function toRow(row: Translation): ReaderTranslationRow {
@@ -1100,6 +1103,20 @@ export function useBookTranslation({
     [book?.title]
   );
 
+  /** The paragraph a selection belongs to, so a picture can be anchored to it. */
+  const resolveBlock = React.useCallback(
+    async (text: string): Promise<BlockRef | null> => {
+      try {
+        const reply = await extractBlocks(currentRange());
+
+        return findBlockForText(reply.blocks.map(toRef), text);
+      } catch {
+        return null;
+      }
+    },
+    [currentRange, extractBlocks]
+  );
+
   // Opening the panel refreshes what is on screen so coverage is never stale.
   React.useEffect(() => {
     if (!isPanelOpen || !bookId || busyRef.current || bookExtractRef.current) {
@@ -1154,5 +1171,6 @@ export function useBookTranslation({
     handleBookBlocksMessage,
     handleReaderError,
     translateSelection,
+    resolveBlock,
   };
 }

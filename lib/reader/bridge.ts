@@ -84,6 +84,18 @@ export function jsGoToBlock(href: string, index: number): string {
 }
 
 /**
+ * Shows or hides the pictures saved for one section. The rows carry data URIs:
+ * the book runs on its own origin, so it cannot read a `file://` image.
+ */
+export function jsSetIllustrations(payload: {
+  href: string;
+  enabled: boolean;
+  rows: readonly { blockIndex: number; sourceHash: string; dataUrl: string }[];
+}): string {
+  return statement(`window.Reader.setIllustrations(${literal(payload)})`);
+}
+
+/**
  * Marks every match of `query` on whatever page is shown. EPUB needs the
  * result CFIs to annotate; PDF only uses the query and boxes the words itself.
  * An empty query clears the marks.

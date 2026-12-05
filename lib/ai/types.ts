@@ -49,6 +49,48 @@ export type ProbeResult = {
   latencyMs: number;
 };
 
+/** Framing of a generated image; the provider maps these to pixel sizes. */
+export type ImageSize = 'portrait' | 'square' | 'landscape';
+
+/** Look the illustration is asked to have. */
+export type ImageStyle = 'photoreal' | 'watercolor' | 'comic' | 'noir' | 'fantasy';
+
+export type ImageRequest = {
+  prompt: string;
+  model: string;
+  size: ImageSize;
+  /** How many alternatives to ask for; the provider may return fewer. */
+  count?: number;
+  signal?: AbortSignal;
+};
+
+export type ImageResult = {
+  /** A `data:` URI holding the image, ready to write to a file or show. */
+  dataUrl: string;
+  model: string;
+  /** The prompt the model says it used, when it reports one. */
+  revisedPrompt: string | null;
+};
+
+export type ImageModelInfo = {
+  id: string;
+  /** Provider price line, when the catalogue exposes one (e.g. "Rp 300 / gambar"). */
+  priceLabel: string | null;
+};
+
+/**
+ * Image generation is its own domain: the translation provider is a chat model
+ * and a text model at the image endpoint returns 400, so the app keeps a
+ * separate provider, model and settings for pictures.
+ */
+export interface ImageProvider {
+  readonly id: ProviderId;
+  readonly label: string;
+  generate(request: ImageRequest): Promise<ImageResult>;
+  /** The image models the provider offers, with their prices. */
+  listModels(): Promise<ImageModelInfo[]>;
+}
+
 export type ChatMessage = {
   role: 'system' | 'user' | 'assistant';
   content: string;

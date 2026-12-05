@@ -90,6 +90,28 @@ const MIGRATIONS: readonly string[] = [
   `
   ALTER TABLE books ADD COLUMN translation_span INTEGER DEFAULT NULL;
   `,
+  `
+  ALTER TABLE books ADD COLUMN show_illustrations INTEGER NOT NULL DEFAULT 1;
+
+  CREATE TABLE IF NOT EXISTS illustrations (
+    id TEXT PRIMARY KEY NOT NULL,
+    book_id TEXT NOT NULL,
+    href TEXT NOT NULL,
+    block_index INTEGER NOT NULL,
+    source_hash TEXT NOT NULL,
+    quote TEXT NOT NULL,
+    prompt TEXT NOT NULL,
+    model TEXT NOT NULL,
+    size TEXT NOT NULL,
+    style TEXT NOT NULL,
+    file_uri TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    FOREIGN KEY (book_id) REFERENCES books (id) ON DELETE CASCADE
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_illustrations_book
+    ON illustrations (book_id, href);
+  `,
 ];
 
 let databasePromise: Promise<SQLite.SQLiteDatabase> | null = null;
