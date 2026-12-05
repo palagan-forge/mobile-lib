@@ -1,9 +1,12 @@
+import { ModelPickerDialog } from '@/components/settings/model-picker-dialog';
+import { ThemeToggle } from '@/components/theme-toggle';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Chip } from '@/components/ui/chip';
 import { Icon } from '@/components/ui/icon';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Separator } from '@/components/ui/separator';
 import { Text } from '@/components/ui/text';
 import { DEFAULT_TARGET_LANGUAGE, TARGET_LANGUAGES } from '@/lib/ai/languages';
 import {
@@ -14,10 +17,10 @@ import {
   readKenariConfig,
   type KenariConfig,
 } from '@/lib/ai/kenari';
+import { createKenariImageProvider } from '@/lib/ai/kenari-images';
 import { readSecret, writeSecret } from '@/lib/ai/secure-store';
-import type { ProviderId } from '@/lib/ai/types';
 import type { ImageSize, ImageStyle } from '@/lib/ai/types';
-import { loadKenariImages } from '@/lib/ai/kenari-images';
+import { readSetting, SETTING_KEYS, writeSetting } from '@/lib/db/settings';
 import {
   DEFAULT_IMAGE_SIZE,
   DEFAULT_IMAGE_STYLE,
@@ -30,18 +33,28 @@ import {
   writeImageSize,
   writeImageStyle,
 } from '@/lib/image/settings';
-import { readSetting, SETTING_KEYS, writeSetting } from '@/lib/db/settings';
 import { getErrorMessage } from '@/lib/library/errors';
-import { ThemeToggle } from '@/components/theme-toggle';
-import { ModelPickerDialog } from '@/components/settings/model-picker-dialog';
+import { cn } from '@/lib/utils';
 import { useRouter } from 'expo-router';
-import { ArrowLeft } from 'lucide-react-native';
+import {
+  AlertCircle,
+  ArrowLeft,
+  Check,
+  CheckCircle2,
+  Download,
+  Eye,
+  EyeOff,
+  Image as ImageIcon,
+  Languages,
+  PlugZap,
+  Save,
+  Trash2,
+  Wifi,
+  X,
+} from 'lucide-react-native';
 import * as React from 'react';
-import { ActivityIndicator, ScrollView, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-
-/** Every provider has its own setup, so the settings screen lists them here. */
-const PROVIDERS: { id: ProviderId; label: string }[] = [{ id: 'kenari', label: KENARI_LABEL }];
 
 const REASONING_OPTIONS: { value: KenariConfig['reasoningEffort']; label: string }[] = [
   { value: '', label: 'Bawaan' },
@@ -62,22 +75,115 @@ const REASONING_HINTS: Record<KenariConfig['reasoningEffort'], string> = {
 type Busy = 'save' | 'models' | 'probe' | null;
 type Status = { kind: 'ok' | 'error'; text: string } | null;
 
-function Section({
+/** Every setting on this screen, kept as one draft until the reader saves it. */
+type Draft = {
+  config: KenariConfig;
+  targetLang: string;
+  autoChapter: boolean;
+  imageModel: string;
+  imageSize: ImageSize;
+  imageStyle: ImageStyle;
+};
+
+const EMPTY_DRAFT: Draft = {
+  config: KENARI_DEFAULT_CONFIG,
+  targetLang: DEFAULT_TARGET_LANGUAGE,
+  autoChapter: false,
+  imageModel: '',
+  imageSize: DEFAULT_IMAGE_SIZE,
+  imageStyle: DEFAULT_IMAGE_STYLE,
+};
+
+async function readDraft(): Promise<Draft> {
+  const [config, language, autoChapter, image] = await Promise.all([
+    readKenariConfig(),
+    readSetting<string | null>(SETTING_KEYS.targetLanguage),
+    readSetting<boolean | null>(SETTING_KEYS.autoTranslateChapter),
+    readImageSettings(),
+  ]);
+
+  return {
+    config,
+    targetLang: language?.trim() || DEFAULT_TARGET_LANGUAGE,
+    autoChapter: autoChapter ?? false,
+    imageModel: image.model,
+    imageSize: image.size,
+    imageStyle: image.style,
+  };
+}
+
+/** Trims what should never reach the API with stray spaces, and fills an empty base URL. */
+function normalizeDraft(draft: Draft): Draft {
+  return {
+    ...draft,
+    config: {
+      ...draft.config,
+      baseUrl: draft.config.baseUrl.trim() || KENARI_DEFAULT_CONFIG.baseUrl,
+      model: draft.config.model.trim(),
+    },
+    imageModel: draft.imageModel.trim(),
+  };
+}
+
+function isSameDraft(left: Draft, right: Draft): boolean {
+  return (
+    left.config.baseUrl === right.config.baseUrl &&
+    left.config.model === right.config.model &&
+    left.config.reasoningEffort === right.config.reasoningEffort &&
+    left.targetLang === right.targetLang &&
+    left.autoChapter === right.autoChapter &&
+    left.imageModel === right.imageModel &&
+    left.imageSize === right.imageSize &&
+    left.imageStyle === right.imageStyle
+  );
+}
+
+function SettingsCard({
+  icon,
   title,
   hint,
   children,
 }: {
+  icon: React.ComponentProps<typeof Icon>['as'];
   title: string;
   hint?: string;
   children: React.ReactNode;
 }) {
   return (
-    <View className="gap-3">
-      <View className="gap-0.5">
-        <Text className="text-base font-semibold">{title}</Text>
-        {hint ? <Text className="text-muted-foreground text-sm leading-5">{hint}</Text> : null}
+    <View className="border-border bg-card gap-4 rounded-xl border p-4">
+      <View className="gap-1">
+        <View className="flex-row items-center gap-2">
+          <Icon as={icon} className="text-muted-foreground size-4" />
+          <Text className="text-sm font-semibold">{title}</Text>
+        </View>
+        {hint ? <Text className="text-muted-foreground text-xs leading-4">{hint}</Text> : null}
       </View>
       {children}
+    </View>
+  );
+}
+
+function Field({
+  label,
+  htmlFor,
+  hint,
+  aside,
+  children,
+}: {
+  label: string;
+  htmlFor?: string;
+  hint?: string;
+  aside?: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <View className="gap-1.5">
+      <View className="flex-row items-center justify-between gap-2">
+        <Label htmlFor={htmlFor}>{label}</Label>
+        {aside}
+      </View>
+      {children}
+      {hint ? <Text className="text-muted-foreground text-xs leading-4">{hint}</Text> : null}
     </View>
   );
 }
@@ -85,21 +191,17 @@ function Section({
 export default function AiProviderSettingsScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const [activeProvider, setActiveProvider] = React.useState<ProviderId | null>(null);
-  const [config, setConfig] = React.useState<KenariConfig>(KENARI_DEFAULT_CONFIG);
+  const [draft, setDraft] = React.useState<Draft>(EMPTY_DRAFT);
+  const [saved, setSaved] = React.useState<Draft>(EMPTY_DRAFT);
+  const [loaded, setLoaded] = React.useState(false);
   const [hasKey, setHasKey] = React.useState(false);
   const [apiKeyDraft, setApiKeyDraft] = React.useState('');
   const [showKey, setShowKey] = React.useState(false);
-  const [targetLang, setTargetLang] = React.useState(DEFAULT_TARGET_LANGUAGE);
-  const [autoChapter, setAutoChapter] = React.useState(false);
   const [models, setModels] = React.useState<string[] | null>(null);
   const [isPickerOpen, setIsPickerOpen] = React.useState(false);
-  const [imageModel, setImageModel] = React.useState('');
   const [imageModels, setImageModels] = React.useState<
     { id: string; priceLabel: string | null }[] | null
   >(null);
-  const [imageSize, setImageSize] = React.useState<ImageSize>(DEFAULT_IMAGE_SIZE);
-  const [imageStyle, setImageStyle] = React.useState<ImageStyle>(DEFAULT_IMAGE_STYLE);
   const [isImagePickerOpen, setIsImagePickerOpen] = React.useState(false);
   const [imageBusy, setImageBusy] = React.useState(false);
   const [busy, setBusy] = React.useState<Busy>(null);
@@ -109,27 +211,25 @@ export default function AiProviderSettingsScreen() {
     let alive = true;
 
     void (async () => {
-      const [active, saved, key, language, auto, image] = await Promise.all([
-        readSetting<ProviderId | null>(SETTING_KEYS.activeProvider),
-        readKenariConfig(),
-        readSecret(KENARI_API_KEY),
-        readSetting<string | null>(SETTING_KEYS.targetLanguage),
-        readSetting<boolean | null>(SETTING_KEYS.autoTranslateChapter),
-        readImageSettings(),
-      ]);
+      try {
+        const [next, key] = await Promise.all([readDraft(), readSecret(KENARI_API_KEY)]);
 
-      if (!alive) {
-        return;
+        if (!alive) {
+          return;
+        }
+
+        setDraft(next);
+        setSaved(next);
+        setHasKey(Boolean(key));
+      } catch (error) {
+        if (alive) {
+          setStatus({ kind: 'error', text: getErrorMessage(error) });
+        }
+      } finally {
+        if (alive) {
+          setLoaded(true);
+        }
       }
-
-      setActiveProvider(active);
-      setConfig(saved);
-      setHasKey(Boolean(key));
-      setTargetLang(language?.trim() || DEFAULT_TARGET_LANGUAGE);
-      setAutoChapter(auto ?? false);
-      setImageModel(image.model);
-      setImageSize(image.size);
-      setImageStyle(image.style);
     })();
 
     return () => {
@@ -137,52 +237,15 @@ export default function AiProviderSettingsScreen() {
     };
   }, []);
 
-  async function loadImageModels() {
-    setImageBusy(true);
+  const dirty = apiKeyDraft.trim().length > 0 || !isSameDraft(draft, saved);
+
+  function patchDraft(patch: Partial<Draft>) {
+    setDraft((current) => ({ ...current, ...patch }));
     setStatus(null);
-
-    try {
-      const setup = await loadKenariImages();
-
-      if (!setup.provider) {
-        setStatus({ kind: 'error', text: setup.problem ?? 'Provider gambar belum siap.' });
-        return;
-      }
-
-      const list = await setup.provider.listModels();
-
-      if (list.length === 0) {
-        setStatus({ kind: 'error', text: 'Katalog tidak memuat model gambar.' });
-        return;
-      }
-
-      setImageModels(list);
-      setIsImagePickerOpen(true);
-    } catch (error) {
-      setStatus({ kind: 'error', text: getErrorMessage(error) });
-    } finally {
-      setImageBusy(false);
-    }
-  }
-
-  function pickImageModel(model: string) {
-    setImageModel(model);
-    setIsImagePickerOpen(false);
-    void writeImageModel(model);
-  }
-
-  function handleImageSize(size: ImageSize) {
-    setImageSize(size);
-    void writeImageSize(size);
-  }
-
-  function handleImageStyle(style: ImageStyle) {
-    setImageStyle(style);
-    void writeImageStyle(style);
   }
 
   function patchConfig(patch: Partial<KenariConfig>) {
-    setConfig((current) => ({ ...current, ...patch }));
+    setDraft((current) => ({ ...current, config: { ...current.config, ...patch } }));
     setStatus(null);
   }
 
@@ -210,22 +273,78 @@ export default function AiProviderSettingsScreen() {
     }
   }
 
-  function handleSave() {
-    void run('save', async () => {
-      await writeSetting(SETTING_KEYS.kenariConfig, config);
+  async function loadImageModels() {
+    if (imageBusy) {
+      return;
+    }
 
-      if (apiKeyDraft.trim()) {
-        await writeSecret(KENARI_API_KEY, apiKeyDraft.trim());
+    setImageBusy(true);
+    setStatus(null);
+
+    try {
+      const key = await resolveKey();
+
+      if (!key) {
+        setStatus({ kind: 'error', text: 'Isi API key terlebih dahulu.' });
+        return;
+      }
+
+      const config = normalizeDraft(draft).config;
+      const list = await createKenariImageProvider(
+        config,
+        key,
+        draft.imageModel.trim()
+      ).listModels();
+
+      if (list.length === 0) {
+        setStatus({ kind: 'error', text: 'Katalog tidak memuat model gambar.' });
+        return;
+      }
+
+      setImageModels(list);
+      setIsImagePickerOpen(true);
+      setStatus({ kind: 'ok', text: `${list.length} model gambar tersedia.` });
+    } catch (error) {
+      setStatus({ kind: 'error', text: getErrorMessage(error) });
+    } finally {
+      setImageBusy(false);
+    }
+  }
+
+  function pickImageModel(model: string) {
+    patchDraft({ imageModel: model });
+    setIsImagePickerOpen(false);
+  }
+
+  function handleSave() {
+    if (!dirty || busy) {
+      return;
+    }
+
+    void run('save', async () => {
+      const clean = normalizeDraft(draft);
+
+      await Promise.all([
+        writeSetting(SETTING_KEYS.kenariConfig, clean.config),
+        writeSetting(SETTING_KEYS.activeProvider, 'kenari'),
+        writeSetting(SETTING_KEYS.targetLanguage, clean.targetLang),
+        writeSetting(SETTING_KEYS.autoTranslateChapter, clean.autoChapter),
+        writeImageModel(clean.imageModel),
+        writeImageSize(clean.imageSize),
+        writeImageStyle(clean.imageStyle),
+      ]);
+
+      const key = apiKeyDraft.trim();
+
+      if (key) {
+        await writeSecret(KENARI_API_KEY, key);
         setHasKey(true);
         setApiKeyDraft('');
       }
 
-      if (!activeProvider) {
-        await writeSetting(SETTING_KEYS.activeProvider, 'kenari');
-        setActiveProvider('kenari');
-      }
-
-      setStatus({ kind: 'ok', text: 'Pengaturan Kenari tersimpan.' });
+      setDraft(clean);
+      setSaved(clean);
+      setStatus({ kind: 'ok', text: 'Pengaturan tersimpan.' });
     });
   }
 
@@ -248,6 +367,7 @@ export default function AiProviderSettingsScreen() {
         return;
       }
 
+      const config = normalizeDraft(draft).config;
       const list = await createKenariProvider(config, key).listModels?.();
 
       if (!list || list.length === 0) {
@@ -276,7 +396,9 @@ export default function AiProviderSettingsScreen() {
         return;
       }
 
-      if (!config.model.trim()) {
+      const config = normalizeDraft(draft).config;
+
+      if (!config.model) {
         setStatus({ kind: 'error', text: 'Pilih model terlebih dahulu.' });
         return;
       }
@@ -289,24 +411,7 @@ export default function AiProviderSettingsScreen() {
     });
   }
 
-  function handleProvider(id: ProviderId) {
-    if (id !== activeProvider) {
-      setActiveProvider(id);
-      void writeSetting(SETTING_KEYS.activeProvider, id);
-    }
-  }
-
-  function handleLanguage(code: string) {
-    setTargetLang(code);
-    void writeSetting(SETTING_KEYS.targetLanguage, code);
-  }
-
-  function handleAutoChapter(value: boolean) {
-    setAutoChapter(value);
-    void writeSetting(SETTING_KEYS.autoTranslateChapter, value);
-  }
-
-  function goBack() {
+  function leave() {
     if (router.canGoBack()) {
       router.back();
       return;
@@ -314,6 +419,25 @@ export default function AiProviderSettingsScreen() {
 
     router.replace('/');
   }
+
+  function goBack() {
+    if (dirty && !busy) {
+      Alert.alert('Buang perubahan?', 'Perubahan pada halaman ini belum disimpan.', [
+        { text: 'Batal', style: 'cancel' },
+        { text: 'Buang', style: 'destructive', onPress: leave },
+      ]);
+      return;
+    }
+
+    leave();
+  }
+
+  const imagePrice = imageModels?.find((item) => item.id === draft.imageModel)?.priceLabel;
+  const imageHint = imageModels
+    ? imagePrice
+      ? `Harga ${imagePrice}.`
+      : 'Harga per gambar tertera di katalog Kenari.'
+    : 'Katalog berisi model yang mendukung endpoint gambar.';
 
   return (
     <View className="bg-background flex-1">
@@ -323,40 +447,52 @@ export default function AiProviderSettingsScreen() {
         <Button variant="ghost" size="icon" accessibilityLabel="Kembali" onPress={goBack}>
           <Icon as={ArrowLeft} className="size-5" />
         </Button>
-        <Text className="flex-1 text-base font-semibold" numberOfLines={1}>
-          AI Provider
-        </Text>
+        <View className="flex-1 gap-0.5">
+          <Text className="text-base font-semibold" numberOfLines={1}>
+            Pengaturan
+          </Text>
+          <Text className="text-muted-foreground text-xs" numberOfLines={1}>
+            AI, ilustrasi, dan terjemahan
+          </Text>
+        </View>
         <ThemeToggle />
       </View>
-      <ScrollView
-        contentContainerStyle={{ paddingBottom: insets.bottom + 48 }}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}>
-        <View className="gap-6 p-6">
-          <Section
-            title="Provider aktif"
-            hint="Tiap provider punya cara pengaturan sendiri. Saat ini baru Kenari.">
-            <View className="flex-row flex-wrap gap-2">
-              {PROVIDERS.map((provider) => (
-                <Chip
-                  key={provider.id}
-                  label={provider.label}
-                  selected={activeProvider === provider.id}
-                  onPress={() => handleProvider(provider.id)}
-                />
-              ))}
-            </View>
-          </Section>
 
-          <Section
-            title={KENARI_LABEL}
-            hint="Kompatibel dengan API OpenAI. API key disimpan aman di perangkat dan tidak pernah masuk ke buku.">
-            <View className="gap-4">
-              <View className="gap-1.5">
-                <Label htmlFor="kenari-base-url">Base URL</Label>
+      {!loaded ? (
+        <View className="flex-1 items-center justify-center gap-3">
+          <ActivityIndicator color="#8b8b8b" />
+          <Text className="text-muted-foreground text-sm">Memuat pengaturan...</Text>
+        </View>
+      ) : (
+        <>
+          <ScrollView
+            className="flex-1"
+            contentContainerStyle={{ padding: 16, paddingBottom: 24, gap: 16 }}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+            showsVerticalScrollIndicator={false}>
+            <SettingsCard
+              icon={Wifi}
+              title="Koneksi AI"
+              hint="Dipakai untuk menerjemahkan teks dan membuat ilustrasi. Perubahan berlaku setelah disimpan.">
+              <View className="flex-row items-center justify-between gap-3">
+                <View className="flex-1 gap-0.5">
+                  <Text className="text-sm font-medium">Provider</Text>
+                  <Text className="text-muted-foreground text-xs leading-4">
+                    Kompatibel dengan API OpenAI.
+                  </Text>
+                </View>
+                <Badge variant="secondary">
+                  <Text>{KENARI_LABEL}</Text>
+                </Badge>
+              </View>
+
+              <Separator />
+
+              <Field label="Base URL" htmlFor="kenari-base-url">
                 <Input
                   id="kenari-base-url"
-                  value={config.baseUrl}
+                  value={draft.config.baseUrl}
                   onChangeText={(text) => patchConfig({ baseUrl: text })}
                   placeholder={KENARI_DEFAULT_CONFIG.baseUrl}
                   autoCapitalize="none"
@@ -364,17 +500,23 @@ export default function AiProviderSettingsScreen() {
                   keyboardType="url"
                   editable={!busy}
                 />
-              </View>
+              </Field>
 
-              <View className="gap-1.5">
-                <View className="flex-row items-center justify-between">
-                  <Label htmlFor="kenari-api-key">API key</Label>
-                  {hasKey && !apiKeyDraft ? (
+              <Field
+                label="API key"
+                htmlFor="kenari-api-key"
+                aside={
+                  hasKey ? (
                     <Badge variant="secondary">
                       <Text>Tersimpan</Text>
                     </Badge>
-                  ) : null}
-                </View>
+                  ) : null
+                }
+                hint={
+                  hasKey
+                    ? 'Key tersimpan aman di perangkat. Biarkan kosong untuk tetap memakainya.'
+                    : 'Disimpan aman di perangkat, tidak pernah masuk ke buku.'
+                }>
                 <Input
                   id="kenari-api-key"
                   value={apiKeyDraft}
@@ -382,65 +524,68 @@ export default function AiProviderSettingsScreen() {
                     setApiKeyDraft(text);
                     setStatus(null);
                   }}
-                  placeholder={
-                    hasKey
-                      ? '••••••••••••••••  (biarkan kosong untuk memakai yang tersimpan)'
-                      : 'Tempel API key Kenari'
-                  }
+                  placeholder={hasKey ? 'Ganti API key (opsional)' : 'Tempel API key Kenari'}
                   secureTextEntry={!showKey}
                   autoCapitalize="none"
                   autoCorrect={false}
                   keyboardType="visible-password"
                   editable={!busy}
                 />
-                <View className="flex-row items-center gap-4">
+                <View className="flex-row flex-wrap items-center gap-1">
                   <Button
-                    variant="link"
+                    variant="ghost"
                     size="sm"
-                    className="px-0"
+                    className="px-2"
+                    disabled={Boolean(busy)}
                     onPress={() => setShowKey((value) => !value)}>
-                    <Text className="text-xs">{showKey ? 'Sembunyikan' : 'Tampilkan'}</Text>
+                    <Icon as={showKey ? EyeOff : Eye} className="size-3.5" />
+                    <Text>{showKey ? 'Sembunyikan' : 'Tampilkan'}</Text>
                   </Button>
                   {hasKey ? (
                     <Button
-                      variant="link"
+                      variant="ghost"
                       size="sm"
-                      className="px-0"
+                      className="px-2"
                       disabled={Boolean(busy)}
                       onPress={handleRemoveKey}>
-                      <Text className="text-destructive text-xs">Hapus key</Text>
+                      <Icon as={Trash2} className="text-destructive size-3.5" />
+                      <Text className="text-destructive">Hapus key</Text>
                     </Button>
                   ) : null}
                 </View>
-              </View>
+              </Field>
 
-              <View className="gap-1.5">
-                <Label htmlFor="kenari-model">Model</Label>
-                <View className="flex-row items-center gap-2">
-                  <Input
-                    id="kenari-model"
-                    className="flex-1"
-                    value={config.model}
-                    onChangeText={(text) => patchConfig({ model: text.trim() })}
-                    placeholder="mis. gemini-flash-latest"
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    editable={!busy}
-                  />
-                  <Button
-                    variant="outline"
-                    disabled={Boolean(busy)}
-                    onPress={models ? () => setIsPickerOpen(true) : handleLoadModels}>
-                    {busy === 'models' ? <ActivityIndicator /> : null}
-                    <Text>{models ? `Pilih (${models.length})` : 'Muat model'}</Text>
-                  </Button>
-                </View>
-                <Text className="text-muted-foreground text-xs leading-4">
-                  {models
-                    ? `Katalog ${models.length} model sudah dimuat; ketuk Pilih untuk membukanya, atau ketik nama model sendiri.`
-                    : 'Ketuk "Muat model" untuk mengambil katalog dari Kenari, atau ketik nama model sendiri.'}
-                </Text>
-              </View>
+              <Field
+                label="Model"
+                htmlFor="kenari-model"
+                hint={
+                  models
+                    ? `${models.length} model dimuat. Ketuk Pilih model untuk menggantinya, atau ketik nama model sendiri.`
+                    : 'Muat katalog dari Kenari, atau ketik nama model sendiri.'
+                }>
+                <Input
+                  id="kenari-model"
+                  value={draft.config.model}
+                  onChangeText={(text) => patchConfig({ model: text })}
+                  placeholder="mis. gemini-flash-latest"
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  editable={!busy}
+                />
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="self-start"
+                  disabled={Boolean(busy)}
+                  onPress={models ? () => setIsPickerOpen(true) : handleLoadModels}>
+                  {busy === 'models' ? (
+                    <ActivityIndicator size="small" />
+                  ) : (
+                    <Icon as={Download} className="size-3.5" />
+                  )}
+                  <Text>{models ? `Pilih model (${models.length})` : 'Muat katalog model'}</Text>
+                </Button>
+              </Field>
 
               <View className="gap-1.5">
                 <Label>Reasoning</Label>
@@ -449,161 +594,210 @@ export default function AiProviderSettingsScreen() {
                     <Chip
                       key={option.value || 'default'}
                       label={option.label}
-                      selected={config.reasoningEffort === option.value}
+                      selected={draft.config.reasoningEffort === option.value}
+                      disabled={Boolean(busy)}
                       onPress={() => patchConfig({ reasoningEffort: option.value })}
                     />
                   ))}
                 </View>
                 <Text className="text-muted-foreground text-xs leading-4">
-                  {REASONING_HINTS[config.reasoningEffort]}
+                  {REASONING_HINTS[draft.config.reasoningEffort]}
                 </Text>
               </View>
 
-              {status ? (
-                <View
-                  className={`gap-0.5 rounded-lg border p-3 ${
-                    status.kind === 'error'
-                      ? 'border-destructive/30 bg-destructive/10'
-                      : 'border-border bg-muted'
-                  }`}>
-                  <Text
-                    className={`text-sm leading-5 ${status.kind === 'error' ? 'text-destructive' : ''}`}>
-                    {status.text}
-                  </Text>
-                </View>
-              ) : null}
+              <Separator />
 
-              <View className="flex-row items-center gap-2">
+              <View className="gap-1.5">
                 <Button
                   variant="outline"
-                  className="flex-1"
+                  className="w-full"
                   disabled={Boolean(busy)}
                   onPress={handleProbe}>
-                  {busy === 'probe' ? <ActivityIndicator /> : null}
+                  {busy === 'probe' ? (
+                    <ActivityIndicator size="small" />
+                  ) : (
+                    <Icon as={PlugZap} className="size-4" />
+                  )}
                   <Text>Tes koneksi</Text>
                 </Button>
-                <Button className="flex-1" disabled={Boolean(busy)} onPress={handleSave}>
-                  {busy === 'save' ? <ActivityIndicator /> : null}
-                  <Text>Simpan</Text>
-                </Button>
+                <Text className="text-muted-foreground text-center text-xs leading-4">
+                  Menguji base URL, API key, dan model yang sedang diisi.
+                </Text>
               </View>
-            </View>
-          </Section>
+            </SettingsCard>
 
-          <Section
-            title="Gambar"
-            hint="Ilustrasi dari kutipan. Memakai key dan base URL Kenari yang sama.">
-            <View className="gap-1.5">
-              <Label htmlFor="image-model">Model gambar</Label>
-              <View className="flex-row items-center gap-2">
+            <SettingsCard
+              icon={ImageIcon}
+              title="Ilustrasi"
+              hint="Gambar dibuat dari kutipan buku, memakai koneksi Kenari di atas.">
+              <Field label="Model gambar" htmlFor="image-model" hint={imageHint}>
                 <Input
                   id="image-model"
-                  className="flex-1"
-                  value={imageModel}
-                  onChangeText={(text) => {
-                    setImageModel(text.trim());
-                    void writeImageModel(text);
-                  }}
+                  value={draft.imageModel}
+                  onChangeText={(text) => patchDraft({ imageModel: text })}
                   placeholder="mis. gpt-image-2"
                   autoCapitalize="none"
                   autoCorrect={false}
+                  editable={!busy}
                 />
                 <Button
                   variant="outline"
-                  disabled={imageBusy}
+                  size="sm"
+                  className="self-start"
+                  disabled={imageBusy || Boolean(busy)}
                   onPress={() => void loadImageModels()}>
-                  {imageBusy ? <ActivityIndicator /> : null}
-                  <Text>{imageModels ? `Pilih (${imageModels.length})` : 'Muat model'}</Text>
+                  {imageBusy ? (
+                    <ActivityIndicator size="small" />
+                  ) : (
+                    <Icon as={Download} className="size-3.5" />
+                  )}
+                  <Text>
+                    {imageModels ? `Pilih model (${imageModels.length})` : 'Muat katalog gambar'}
+                  </Text>
                 </Button>
-              </View>
-              <Text className="text-muted-foreground text-xs leading-4">
-                {imageModels
-                  ? `Katalog gambar dimuat. ${
-                      imageModels.find((item) => item.id === imageModel)?.priceLabel
-                        ? `Harga ${imageModels.find((item) => item.id === imageModel)?.priceLabel}.`
-                        : 'Harga per gambar tertera di katalog Kenari.'
-                    }`
-                  : 'Ketuk "Muat model" untuk mengambil daftar model gambar dari Kenari.'}
-              </Text>
-            </View>
+              </Field>
 
-            <View className="gap-1.5">
-              <Label>Ukuran bawaan</Label>
-              <View className="flex-row flex-wrap gap-2">
-                {IMAGE_SIZE_OPTIONS.map((option) => (
-                  <Chip
-                    key={option.value}
-                    label={option.label}
-                    selected={imageSize === option.value}
-                    onPress={() => handleImageSize(option.value)}
-                  />
-                ))}
+              <View className="gap-1.5">
+                <Label>Ukuran bawaan</Label>
+                <View className="flex-row flex-wrap gap-2">
+                  {IMAGE_SIZE_OPTIONS.map((option) => (
+                    <Chip
+                      key={option.value}
+                      label={option.label}
+                      selected={draft.imageSize === option.value}
+                      disabled={Boolean(busy)}
+                      onPress={() => patchDraft({ imageSize: option.value })}
+                    />
+                  ))}
+                </View>
+                <Text className="text-muted-foreground text-xs leading-4">
+                  {IMAGE_SIZE_OPTIONS.find((option) => option.value === draft.imageSize)?.hint ??
+                    ''}
+                </Text>
               </View>
-              <Text className="text-muted-foreground text-xs leading-4">
-                {IMAGE_SIZE_OPTIONS.find((option) => option.value === imageSize)?.hint ?? ''}
-              </Text>
-            </View>
 
-            <View className="gap-1.5">
-              <Label>Gaya bawaan</Label>
-              <View className="flex-row flex-wrap gap-2">
-                {IMAGE_STYLE_OPTIONS.map((option) => (
-                  <Chip
-                    key={option.value}
-                    label={option.label}
-                    selected={imageStyle === option.value}
-                    onPress={() => handleImageStyle(option.value)}
-                  />
-                ))}
+              <View className="gap-1.5">
+                <Label>Gaya bawaan</Label>
+                <View className="flex-row flex-wrap gap-2">
+                  {IMAGE_STYLE_OPTIONS.map((option) => (
+                    <Chip
+                      key={option.value}
+                      label={option.label}
+                      selected={draft.imageStyle === option.value}
+                      disabled={Boolean(busy)}
+                      onPress={() => patchDraft({ imageStyle: option.value })}
+                    />
+                  ))}
+                </View>
               </View>
-            </View>
-          </Section>
+            </SettingsCard>
 
-          <Section title="Terjemahan" hint="Disimpan segera setelah dipilih.">
-            <View className="gap-1.5">
-              <Label>Bahasa tujuan</Label>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={{ gap: 6, paddingRight: 16 }}>
-                {TARGET_LANGUAGES.map((language) => (
+            <SettingsCard
+              icon={Languages}
+              title="Terjemahan"
+              hint="Berlaku untuk semua buku di perpustakaan.">
+              <View className="gap-1.5">
+                <Label>Bahasa tujuan</Label>
+                <View className="flex-row flex-wrap gap-2">
+                  {TARGET_LANGUAGES.map((language) => (
+                    <Chip
+                      key={language.code}
+                      label={language.label}
+                      selected={language.code === draft.targetLang}
+                      disabled={Boolean(busy)}
+                      onPress={() => patchDraft({ targetLang: language.code })}
+                    />
+                  ))}
+                </View>
+              </View>
+
+              <View className="gap-1.5">
+                <Label>Terjemahkan bab otomatis</Label>
+                <View className="flex-row gap-2">
                   <Chip
-                    key={language.code}
-                    label={language.label}
-                    selected={language.code === targetLang}
-                    onPress={() => handleLanguage(language.code)}
+                    label="Aktif"
+                    selected={draft.autoChapter}
+                    disabled={Boolean(busy)}
+                    onPress={() => patchDraft({ autoChapter: true })}
                   />
-                ))}
-              </ScrollView>
-            </View>
-            <View className="gap-1.5">
-              <Label>Terjemahkan bab otomatis saat dibuka</Label>
-              <View className="flex-row gap-2">
-                <Chip
-                  label="Aktif"
-                  selected={autoChapter}
-                  onPress={() => handleAutoChapter(true)}
+                  <Chip
+                    label="Nonaktif"
+                    selected={!draft.autoChapter}
+                    disabled={Boolean(busy)}
+                    onPress={() => patchDraft({ autoChapter: false })}
+                  />
+                </View>
+                <Text className="text-muted-foreground text-xs leading-4">
+                  Setiap bab yang dibuka langsung diterjemahkan ke bahasa tujuan. Nyaman, tetapi
+                  memakai kuota API tanpa kamu menekan apa pun.
+                </Text>
+              </View>
+            </SettingsCard>
+          </ScrollView>
+
+          <View
+            className="border-border bg-background gap-2 border-t px-4 pt-3"
+            style={{ paddingBottom: Math.max(insets.bottom, 12) }}>
+            {status ? (
+              <View
+                className={cn(
+                  'flex-row items-start gap-2 rounded-lg border px-3 py-2',
+                  status.kind === 'error'
+                    ? 'border-destructive/30 bg-destructive/10'
+                    : 'border-border bg-muted'
+                )}>
+                <Icon
+                  as={status.kind === 'error' ? AlertCircle : CheckCircle2}
+                  className={cn(
+                    'mt-0.5 size-4',
+                    status.kind === 'error' ? 'text-destructive' : 'text-muted-foreground'
+                  )}
                 />
-                <Chip
-                  label="Nonaktif"
-                  selected={!autoChapter}
-                  onPress={() => handleAutoChapter(false)}
-                />
+                <Text
+                  className={cn(
+                    'flex-1 text-xs leading-4',
+                    status.kind === 'error' && 'text-destructive'
+                  )}>
+                  {status.text}
+                </Text>
+                <Pressable
+                  onPress={() => setStatus(null)}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel="Tutup pesan">
+                  <Icon as={X} className="text-muted-foreground size-3.5" />
+                </Pressable>
               </View>
-              <Text className="text-muted-foreground text-xs leading-4">
-                Setiap bab yang dibuka langsung diterjemahkan ke bahasa tujuan. Nyaman, tetapi
-                memakai kuota API tanpa kamu menekan apa pun.
+            ) : null}
+
+            <Button
+              size="lg"
+              className="w-full"
+              disabled={!dirty || Boolean(busy)}
+              accessibilityLabel="Simpan perubahan"
+              onPress={handleSave}>
+              {busy === 'save' ? (
+                <ActivityIndicator size="small" />
+              ) : (
+                <Icon as={dirty ? Save : Check} className="size-4" />
+              )}
+              <Text>
+                {busy === 'save'
+                  ? 'Menyimpan...'
+                  : dirty
+                    ? 'Simpan perubahan'
+                    : 'Tidak ada perubahan'}
               </Text>
-            </View>
-          </Section>
-        </View>
-      </ScrollView>
+            </Button>
+          </View>
+        </>
+      )}
 
       <ModelPickerDialog
         open={isPickerOpen}
         onOpenChange={setIsPickerOpen}
         models={models ?? []}
-        selected={config.model}
+        selected={draft.config.model}
         providerLabel={KENARI_LABEL}
         onPick={handlePickModel}
       />
@@ -611,7 +805,7 @@ export default function AiProviderSettingsScreen() {
         open={isImagePickerOpen}
         onOpenChange={setIsImagePickerOpen}
         models={(imageModels ?? []).map((item) => item.id)}
-        selected={imageModel}
+        selected={draft.imageModel}
         providerLabel={`${KENARI_LABEL} · gambar`}
         onPick={pickImageModel}
       />
