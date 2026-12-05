@@ -49,6 +49,15 @@ export function buildBatchMessages(input: TranslateBatchInput): ChatMessage[] {
     lines.push(`Book: ${input.context.bookTitle}`);
   }
 
+  const instruction = input.context.instruction?.replace(/\s+/g, ' ').trim();
+
+  if (instruction) {
+    // The reader's own words for this book outrank the model's habits.
+    lines.push(
+      `Instruction from the reader for this book (follow it): ${instruction.slice(0, 600)}`
+    );
+  }
+
   if (input.context.terms.length > 0) {
     const glossary = input.context.terms
       .slice(0, MAX_TERMS)
@@ -192,6 +201,8 @@ export function buildTextMessages(
     terms?: readonly { source: string; target: string }[];
     /** Where the passage comes from, e.g. `"Dune", chapter "Muad'Dib"`. */
     context?: string | null;
+    /** The reader's own instruction for this book. */
+    instruction?: string | null;
   } = {}
 ): ChatMessage[] {
   const system = [
@@ -203,6 +214,14 @@ export function buildTextMessages(
 
   if (options.context) {
     system.push(`The passage is from ${options.context}, so match that context and tone.`);
+  }
+
+  const instruction = options.instruction?.replace(/\s+/g, ' ').trim();
+
+  if (instruction) {
+    system.push(
+      `Instruction from the reader for this book (follow it): ${instruction.slice(0, 600)}`
+    );
   }
 
   if (options.terms && options.terms.length > 0) {

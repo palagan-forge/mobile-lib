@@ -36,6 +36,8 @@ export type TranslationJobInput = {
   provider: AiProvider;
   model: string;
   terms: TranslationTerm[];
+  /** The reader's own instruction for this book, when they wrote one. */
+  instruction?: string | null;
   /** PDF: consecutive pages may share a request. */
   crossHref: boolean;
   signal: AbortSignal;
@@ -357,6 +359,7 @@ async function requestBatch(
       targetLang: input.targetLang,
       context: {
         bookTitle: input.bookTitle,
+        instruction: input.instruction ?? null,
         previous,
         terms: [...terms.entries()].slice(0, 60).map(([source, target]) => ({ source, target })),
       },

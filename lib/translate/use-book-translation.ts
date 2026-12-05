@@ -121,6 +121,10 @@ export type BookTranslation = {
   cachedModel: string | null;
   /** Blocks the last job could not translate, ready to retry as they are. */
   failedBlocks: BlockRef[];
+  /** The reader's own instruction for this book, or ''. */
+  translationPrompt: string;
+  /** Updates the book's own instruction; persisted on its own. */
+  setTranslationPrompt: (text: string) => void;
 };
 
 export type UseBookTranslationResult = BookTranslation & {
@@ -179,10 +183,13 @@ export function useBookTranslation({
   spine: string[];
   webviewRef: RefObject<WebView<{}> | null>;
 }): UseBookTranslationResult {
-  const { changeTranslationMode } = useLibrary();
+  const { changeTranslationMode, saveTranslationPrompt } = useLibrary();
   const bookId = book?.id;
 
   const [mode, setMode] = React.useState<TranslationMode>('original');
+  const [translationPrompt, setTranslationPromptState] = React.useState('');
+  const translationPromptRef = React.useRef('');
+  const promptSaveRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const [targetLang, setTargetLang] = React.useState('id');
   const [href, setHref] = React.useState<string | null>(null);
   const [blocks, setBlocks] = React.useState<ReaderBlock[]>([]);
@@ -373,9 +380,11 @@ export function useBookTranslation({
     };
   }, [isPanelOpen, bookId, targetLang, rowsByHref]);
 
-  // A new book starts over with its own reading mode.
+  // A new book starts over with its own reading mode and its own instruction.
   React.useEffect(() => {
     setMode(book?.translationMode ?? 'original');
+    setTranslationPromptState(book?.translationPrompt ?? '');
+    translationPromptRef.current = book?.translationPrompt ?? '';
     setBlocks([]);
     setRowsByHref({});
     setProgress(null);
@@ -410,6 +419,9 @@ export function useBookTranslation({
       prefetchRef.current?.abort();
       if (autoTimerRef.current) {
         clearTimeout(autoTimerRef.current);
+      }
+      if (promptSaveRef.current) {
+        clearTimeout(promptSaveRef.current);
       }
       const pending = bookExtractRef.current;
       if (pending) {
@@ -687,6 +699,7 @@ export function useBookTranslation({
           provider: active.provider,
           model: active.model,
           terms,
+          instruction: translationPromptRef.current,
           crossHref: false,
           signal: controller.signal,
           persist: upsertTranslations,
@@ -799,6 +812,7 @@ export function useBookTranslation({
           provider: active.provider,
           model: active.model,
           terms,
+          instruction: translationPromptRef.current,
           crossHref: format === 'pdf',
           signal: controller.signal,
           persist: upsertTranslations,
@@ -890,6 +904,7 @@ export function useBookTranslation({
         blocks: allBlocks.map(toRef),
         cached,
         terms,
+        instruction: translationPromptRef.current,
         provider: active.provider,
         model: active.model,
         crossHref: format === 'pdf',
@@ -949,6 +964,7 @@ export function useBookTranslation({
         provider: active.provider,
         model: active.model,
         terms,
+        instruction: translationPromptRef.current,
         crossHref: format === 'pdf',
         signal: controller.signal,
         persist: upsertTranslations,
@@ -1020,6 +1036,32 @@ export function useBookTranslation({
       webviewRef.current?.injectJavaScript(jsCancelExtract());
     }
   }, [webviewRef]);
+
+  /**
+   * Keeps the instruction in hand for the next request (so starting a job right
+   * after typing uses it) and stores it shortly after typing stops.
+   */
+  const setTranslationPrompt = React.useCallback(
+    (text: string) => {
+      setTranslationPromptState(text);
+      translationPromptRef.current = text;
+
+      if (!bookId) {
+        return;
+      }
+
+      if (promptSaveRef.current) {
+        clearTimeout(promptSaveRef.current);
+      }
+
+      promptSaveRef.current = setTimeout(() => {
+        void saveTranslationPrompt(bookId, text).catch((error: unknown) =>
+          console.warn('Gagal menyimpan arahan terjemahan.', error)
+        );
+      }, 600);
+    },
+    [bookId, saveTranslationPrompt]
+  );
 
   const setPanelOpen = React.useCallback(
     (open: boolean) => {
@@ -1098,6 +1140,7 @@ export function useBookTranslation({
       return active.provider.translateText(text, lang, null, {
         terms,
         context: context || null,
+        instruction: translationPromptRef.current,
       });
     },
     [book?.title]
@@ -1158,11 +1201,13 @@ export function useBookTranslation({
     activeModel,
     cachedModel,
     failedBlocks: retryable,
+    translationPrompt,
     isPanelOpen,
     setPanelOpen,
     translate,
     translateBook,
     retryFailed,
+    setTranslationPrompt,
     cancel,
     changeMode,
     changeTargetLang,

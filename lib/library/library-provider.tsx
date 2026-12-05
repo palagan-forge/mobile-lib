@@ -17,6 +17,7 @@ import {
   updateBookTotalPages,
   updateBookTranslationMode,
   updateBookShowIllustrations,
+  updateBookTranslationPrompt,
   updateReadingProgress,
 } from '@/lib/db/books';
 import { getErrorMessage } from '@/lib/library/errors';
@@ -64,6 +65,8 @@ type LibraryContextValue = {
   saveTranslationSpan: (id: string, span: number) => Promise<void>;
   /** Whether the illustrations saved for the book are shown in its pages. */
   setShowIllustrations: (id: string, show: boolean) => Promise<void>;
+  /** The reader's own instruction for translating this book. */
+  saveTranslationPrompt: (id: string, prompt: string) => Promise<void>;
   setCustomThumbnail: (id: string, asset: ThumbnailAsset) => Promise<void>;
   resetThumbnail: (id: string) => Promise<void>;
   requestThumbnail: (id: string) => void;
@@ -448,6 +451,15 @@ export function LibraryProvider({ children }: React.PropsWithChildren) {
     );
   }, []);
 
+  const saveTranslationPrompt = React.useCallback(async (id: string, prompt: string) => {
+    const clean = prompt.trim();
+
+    await updateBookTranslationPrompt(id, clean);
+    setBooks((current) =>
+      current.map((book) => (book.id === id ? { ...book, translationPrompt: clean } : book))
+    );
+  }, []);
+
   const setCustomThumbnail = React.useCallback(
     async (id: string, asset: ThumbnailAsset) => {
       const book = books.find((item) => item.id === id) ?? (await getBookById(id));
@@ -562,6 +574,7 @@ export function LibraryProvider({ children }: React.PropsWithChildren) {
       changeTranslationMode,
       saveTranslationSpan,
       setShowIllustrations,
+      saveTranslationPrompt,
       setCustomThumbnail,
       resetThumbnail,
       requestThumbnail,
@@ -586,6 +599,7 @@ export function LibraryProvider({ children }: React.PropsWithChildren) {
       changeTranslationMode,
       saveTranslationSpan,
       setShowIllustrations,
+      saveTranslationPrompt,
       setCustomThumbnail,
       resetThumbnail,
       requestThumbnail,

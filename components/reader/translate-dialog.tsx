@@ -9,6 +9,8 @@ import {
   useDialogMaxHeight,
 } from '@/components/ui/dialog';
 import { Icon } from '@/components/ui/icon';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { Text } from '@/components/ui/text';
 import { TARGET_LANGUAGES } from '@/lib/ai/languages';
 import type { Translation, TranslationMode } from '@/lib/library/types';
@@ -84,6 +86,7 @@ export function TranslateDialog({
   const { progress, blocks, rowsByHref, notice, isTranslating, translatedCount, preparing } =
     translation;
   const { estimate, activeModel, cachedModel, failedBlocks } = translation;
+  const { translationPrompt } = translation;
   const isPdf = format === 'pdf';
   const total = blocks.length;
   const isComplete = total > 0 && translatedCount >= total;
@@ -176,6 +179,24 @@ export function TranslateDialog({
                 />
               ))}
             </ScrollView>
+          </View>
+
+          <View className="gap-1.5">
+            <Label htmlFor="translation-prompt">Arahan terjemahan (opsional)</Label>
+            <Input
+              id="translation-prompt"
+              value={translationPrompt}
+              onChangeText={translation.setTranslationPrompt}
+              placeholder="mis. pakai bahasa sehari-hari, jangan terjemahkan istilah teknis"
+              multiline
+              numberOfLines={3}
+              textAlignVertical="top"
+              maxLength={600}
+              className="h-20 py-2"
+            />
+            <Text className="text-muted-foreground text-xs leading-4">
+              Disimpan untuk buku ini dan dipakai pada terjemahan berikutnya.
+            </Text>
           </View>
 
           {isPdf ? (

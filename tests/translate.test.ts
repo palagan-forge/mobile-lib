@@ -540,4 +540,38 @@ describe('buildTextMessages', () => {
     expect(system).not.toContain('→');
     expect(system).not.toContain('passage is from');
   });
+
+  test('carries the book instruction into a selection translation', () => {
+    const system = buildTextMessages('Halo', 'id', null, { instruction: 'gaya  santai' })[0]
+      .content;
+
+    expect(system).toContain('Instruction from the reader for this book (follow it): gaya santai');
+  });
+});
+
+describe('book instruction in the batch prompt', () => {
+  function batch(instruction: string | null) {
+    return buildBatchMessages({
+      blocks: [{ id: 0, text: 'Halo' }],
+      sourceLang: null,
+      targetLang: 'id',
+      context: {
+        bookTitle: 'Dune',
+        instruction,
+        previous: [],
+        terms: [],
+      },
+    });
+  }
+
+  test('is written into the request', () => {
+    expect(batch('  pakai  bahasa sehari-hari ')[1].content).toContain(
+      'Instruction from the reader for this book (follow it): pakai bahasa sehari-hari'
+    );
+  });
+
+  test('a blank instruction adds no line', () => {
+    expect(batch('   ')[1].content).not.toContain('Instruction from the reader');
+    expect(batch(null)[1].content).not.toContain('Instruction from the reader');
+  });
 });

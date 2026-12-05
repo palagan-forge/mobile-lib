@@ -29,6 +29,7 @@ export async function importDocument(asset: DocumentPickerAsset): Promise<Book> 
     readingMode: 'paged',
     translationMode: 'original',
     showIllustrations: true,
+    translationPrompt: '',
     translationSpan: null,
     translatedSections: 0,
     thumbnailUri: null,

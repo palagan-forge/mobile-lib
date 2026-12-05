@@ -27,6 +27,8 @@ export type TranslateBatchInput = {
   targetLang: string;
   context: {
     bookTitle: string;
+    /** The reader's own instruction for this book, when they wrote one. */
+    instruction?: string | null;
     /** The last few pairs of the previous batch, for continuity of tone and names. */
     previous: { source: string; target: string }[];
     /** Proper nouns and how they were rendered so far. */
@@ -103,6 +105,8 @@ export type TranslateTextOptions = {
   terms?: readonly { source: string; target: string }[];
   /** Where the passage comes from, e.g. `"Dune", chapter "Muad'Dib"`. */
   context?: string | null;
+  /** The book's own instruction, e.g. "pakai bahasa sehari-hari". */
+  instruction?: string | null;
 };
 
 export interface AiProvider {

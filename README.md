@@ -185,6 +185,10 @@ API, so the domain needs nothing but a base URL, a model and a key.
 - Translating a selected passage sends the same glossary plus the book title and
   chapter it came from, so a name in the selection reads like the page
   translation beside it. The result is shown once and not cached.
+- A book can carry its own instruction (for example “pakai bahasa sehari-hari”
+  or “jangan terjemahkan istilah teknis”), typed in the translate panel and kept
+  in `books.translation_prompt`. It rides along with every batch, the whole-book
+  job, a prefetch and a selection translation of that book.
 - Before a run the panel says what is left — paragraphs, characters and the
   number of requests — and names the model behind the cached rows, so switching
   the model (and paying for a re-translation) is a visible choice.

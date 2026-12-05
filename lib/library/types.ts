@@ -35,6 +35,8 @@ export type Book = {
   translationMode: TranslationMode;
   /** Whether the illustrations saved for this book are shown in the page. */
   showIllustrations: boolean;
+  /** The reader's own instruction for translating this book, or ''. */
+  translationPrompt: string;
   /** Sections (EPUB) or pages (PDF) in the book, once the reader has seen them. */
   translationSpan: number | null;
   /** Sections that already hold at least one cached translation, any language. */
@@ -59,6 +61,7 @@ export type BookRow = {
   thumbnail_source: string;
   translation_mode: string;
   show_illustrations: number;
+  translation_prompt: string | null;
   translation_span: number | null;
   translated_sections: number | null;
   created_at: number;

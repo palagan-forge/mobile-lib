@@ -112,6 +112,9 @@ const MIGRATIONS: readonly string[] = [
   CREATE INDEX IF NOT EXISTS idx_illustrations_book
     ON illustrations (book_id, href);
   `,
+  `
+  ALTER TABLE books ADD COLUMN translation_prompt TEXT NOT NULL DEFAULT '';
+  `,
 ];
 
 let databasePromise: Promise<SQLite.SQLiteDatabase> | null = null;

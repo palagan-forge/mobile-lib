@@ -13,6 +13,8 @@ export type TranslationQueueRequest = {
   /** Every translation already cached for this book and language. */
   cached: Translation[];
   terms: TranslationTerm[];
+  /** The book's own instruction, kept with the job it was started with. */
+  instruction?: string | null;
   provider: AiProvider;
   model: string;
   /** PDF: a request may span pages. EPUB: a request never leaves a section. */
@@ -156,6 +158,7 @@ export class TranslationQueue {
         provider: request.provider,
         model: request.model,
         terms: request.terms,
+        instruction: request.instruction ?? null,
         crossHref: request.crossHref ?? false,
         signal: controller.signal,
         persist: request.persist,
